@@ -43,10 +43,28 @@
       box-sizing: border-box;
       display: flex;
       align-items: center;
-      justify-content: center;
+      justify-content: flex-start;
             flex-direction: column;
     }
   </style>
+      /* The canvas covers the whole screen, behind the title */
+    #workspace canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+    }
+
+    /* The title sits above the canvas */
+    #workspace h1 {
+      position: relative;
+      z-index: 1;
+      margin: 0;
+      padding-top: 12px;
+      text-align: center;
+      font-size: 1.2rem;
+    }
 </head>
 <body>
   <div id="workspace">
@@ -84,7 +102,7 @@
     function resize() {
       const w = window.innerWidth;
       const h = window.innerHeight;
-      renderer.setSize(w, h);
+      renderer.setSize(w, h, flase);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
     }
