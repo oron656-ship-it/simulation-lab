@@ -24,30 +24,20 @@
       touch-action: none;
     }
 
-    /* Dark background and full-screen workspace */
     body {
       background: #0b0f14;
       color: #e6edf3;
       font-family: system-ui, sans-serif;
     }
 
-    /* Workspace fills the screen, respecting iPhone safe areas (notch, home bar) */
+    /* Workspace fills the whole screen, respecting iPhone safe areas */
     #workspace {
       position: absolute;
       inset: 0;
-      padding:
-        env(safe-area-inset-top)
-        env(safe-area-inset-right)
-        env(safe-area-inset-bottom)
-        env(safe-area-inset-left);
-      box-sizing: border-box;
-      display: flex;
-      align-items: center;
-      justify-content: flex-start;
-            flex-direction: column;
+      overflow: hidden;
     }
-  </style>
-      /* The canvas covers the whole screen, behind the title */
+
+    /* The 3D canvas covers the whole workspace, behind the title */
     #workspace canvas {
       position: absolute;
       inset: 0;
@@ -56,20 +46,27 @@
       z-index: 0;
     }
 
-    /* The title sits above the canvas */
+    /* The title sits at the top, below the notch, above the canvas */
     #workspace h1 {
-      position: relative;
-      z-index: 1;
+      position: absolute;
+      top: env(safe-area-inset-top);
+      left: 0;
+      right: 0;
       margin: 0;
-      padding-top: 12px;
+      padding: 12px 16px;
       text-align: center;
       font-size: 1.2rem;
+      z-index: 1;
+      pointer-events: none;
     }
+  </style>
 </head>
 <body>
   <div id="workspace">
     <h1>מעבדת ההדמיות</h1>
-      <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
   <script>
     // Create the 3D scene
     const scene = new THREE.Scene();
@@ -98,7 +95,9 @@
     );
     scene.add(cube);
 
-    // Fit the canvas to the screen size
+    // Fit the drawing area to the screen size.
+    // The "false" flag stops Three.js from setting the canvas size itself,
+    // so the CSS above controls the size.
     function resize() {
       const w = window.innerWidth;
       const h = window.innerHeight;
@@ -118,7 +117,5 @@
     }
     animate();
   </script>
-
-  </div>
 </body>
 </html>
