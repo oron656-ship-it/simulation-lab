@@ -30,14 +30,14 @@
       font-family: system-ui, sans-serif;
     }
 
-    /* Workspace fills the whole screen, respecting iPhone safe areas */
+    /* Workspace fills the whole screen */
     #workspace {
       position: absolute;
       inset: 0;
       overflow: hidden;
     }
 
-    /* The 3D canvas covers the whole workspace, behind the title */
+    /* The 3D canvas covers the whole workspace, behind everything else */
     #workspace canvas {
       position: absolute;
       inset: 0;
@@ -46,7 +46,7 @@
       z-index: 0;
     }
 
-    /* The title sits at the top, below the notch, above the canvas */
+    /* The title sits at the top, below the notch */
     #workspace h1 {
       position: absolute;
       top: env(safe-area-inset-top);
@@ -59,11 +59,46 @@
       z-index: 1;
       pointer-events: none;
     }
+
+    /* Bottom navigation bar: fixed to the bottom, above the canvas */
+    #bottom-nav {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 2;
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      background: rgba(20, 26, 34, 0.92);
+      border-top: 1px solid #2a3440;
+      /* Leave room for the iPhone home bar */
+      padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+    }
+
+    #bottom-nav button {
+      flex: 1;
+      margin: 0 4px;
+      padding: 10px 0;
+      background: #1e2833;
+      color: #e6edf3;
+      border: 1px solid #2a3440;
+      border-radius: 10px;
+      font-size: 0.95rem;
+    }
   </style>
 </head>
 <body>
   <div id="workspace">
     <h1>מעבדת ההדמיות</h1>
+
+    <!-- Bottom navigation: buttons do nothing yet -->
+    <nav id="bottom-nav">
+      <button type="button">מודל</button>
+      <button type="button">סימולציה</button>
+      <button type="button">רכיבים</button>
+      <button type="button">הגדרות</button>
+    </nav>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
@@ -80,7 +115,8 @@
     const canvas = document.createElement('canvas');
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    document.getElementById('workspace').appendChild(canvas);
+    // Insert the canvas before the title and the nav, so they stay on top
+    document.getElementById('workspace').prepend(canvas);
 
     // Simple lighting
     scene.add(new THREE.AmbientLight(0xffffff, 0.6));
@@ -96,8 +132,7 @@
     scene.add(cube);
 
     // Fit the drawing area to the screen size.
-    // The "false" flag stops Three.js from setting the canvas size itself,
-    // so the CSS above controls the size.
+    // The "false" flag stops Three.js from setting the canvas size itself.
     function resize() {
       const w = window.innerWidth;
       const h = window.innerHeight;
