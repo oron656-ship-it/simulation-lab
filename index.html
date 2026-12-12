@@ -51,7 +51,55 @@
 <body>
   <div id="workspace">
     <h1>מעבדת ההדמיות</h1>
-      <canvas id="test-canvas" style="width:100%;height:60%;background:#1a2a3a;"></canvas>
+      <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script>
+    // Create the 3D scene
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b0f14);
+
+    // Camera: field of view, aspect ratio, near and far limits
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+    camera.position.z = 4;
+
+    // Renderer: draws the scene into a canvas
+    const canvas = document.createElement('canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    document.getElementById('workspace').appendChild(canvas);
+
+    // Simple lighting
+    scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+    const light = new THREE.DirectionalLight(0xffffff, 0.8);
+    light.position.set(3, 4, 5);
+    scene.add(light);
+
+    // A test cube
+    const cube = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({ color: 0x3a8eef })
+    );
+    scene.add(cube);
+
+    // Fit the canvas to the screen size
+    function resize() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // Animation loop: rotate the cube and draw each frame
+    function animate() {
+      requestAnimationFrame(animate);
+      cube.rotation.x += 0.01;
+      cube.rotation.y += 0.01;
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
 
   </div>
 </body>
