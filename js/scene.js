@@ -57,7 +57,8 @@
       new THREE.BoxGeometry(1, 1, 1),
       new THREE.MeshStandardMaterial({ color: 0x3a8eef })
     );
-    scene.add(cube);
+   cube.position.y = 0.5;
+     scene.add(cube);
 
     function resize() {
       const width = Math.max(workspace.clientWidth, 1);
