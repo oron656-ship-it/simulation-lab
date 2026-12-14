@@ -23,6 +23,25 @@
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     workspace.prepend(canvas);
 
+    const rotationButton = document.createElement("button");
+    rotationButton.type = "button";
+    rotationButton.id = "rotation-toggle";
+    rotationButton.textContent = "עצור סיבוב";
+    rotationButton.setAttribute("aria-label", "עצור את סיבוב הקובייה");
+    rotationButton.setAttribute("aria-pressed", "false");
+    workspace.appendChild(rotationButton);
+
+    let rotationEnabled = true;
+    rotationButton.addEventListener("click", function () {
+      rotationEnabled = !rotationEnabled;
+      rotationButton.textContent = rotationEnabled ? "עצור סיבוב" : "הפעל סיבוב";
+      rotationButton.setAttribute(
+        "aria-label",
+        rotationEnabled ? "עצור את סיבוב הקובייה" : "הפעל את סיבוב הקובייה"
+      );
+      rotationButton.setAttribute("aria-pressed", String(!rotationEnabled));
+    });
+
     scene.add(new THREE.AmbientLight(0xffffff, 0.6));
 
     const light = new THREE.DirectionalLight(0xffffff, 0.8);
@@ -49,8 +68,10 @@
     let animationFrame = 0;
     function animate() {
       animationFrame = window.requestAnimationFrame(animate);
-      cube.rotation.x += 0.01;
-      cube.rotation.y += 0.01;
+      if (rotationEnabled) {
+        cube.rotation.x += 0.01;
+        cube.rotation.y += 0.01;
+      }
       renderer.render(scene, camera);
     }
     animate();
@@ -65,6 +86,7 @@
         cube.geometry.dispose();
         cube.material.dispose();
         renderer.dispose();
+        rotationButton.remove();
       }
     };
   }
