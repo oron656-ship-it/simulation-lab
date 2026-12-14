@@ -1,21 +1,21 @@
-/* Interactive 3D viewport: drag to orbit, pinch or use +/- to zoom. */
+/* Reliable 3D viewport controls for touch and pointer devices. */
 (function () {
   "use strict";
 
   function createScene(workspace) {
     if (!window.THREE) {
-      console.error("Three.js לא נטען. בדוק את חיבור האינטרנט.");
+      console.error("Three.js לא נטען. בדוק חיבור לאינטרנט ונסה לרענן.");
       return null;
     }
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0b0f14);
 
-    const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 200);
+    const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 250);
     const target = new THREE.Vector3(0, 0, 0);
-    let radius = 6;
+    let radius = 7;
     let azimuth = Math.PI / 4;
-    let elevation = Math.PI / 3.2;
+    let elevation = Math.PI / 3;
 
     function updateCamera() {
       elevation = Math.max(0.12, Math.min(Math.PI - 0.12, elevation));
@@ -29,35 +29,32 @@
 
     const canvas = document.createElement("canvas");
     canvas.id = "simulation-canvas";
-    canvas.setAttribute("aria-label", "אזור תצוגה תלת ממדי. גרור לסיבוב וצבוט להגדלה.");
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", "תצוגה תלת ממדית. גרירה באצבע מסובבת את המבט; צביטה משנה גודל.");
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     workspace.prepend(canvas);
 
-    const ambient = new THREE.AmbientLight(0xffffff, 0.72);
-    scene.add(ambient);
-    const light = new THREE.DirectionalLight(0xffffff, 1.0);
-    light.position.set(4, 7, 5);
-    scene.add(light);
+    scene.add(new THREE.HemisphereLight(0xdcecff, 0x253344, 1.15));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.25);
+    keyLight.position.set(5, 8, 6);
+    scene.add(keyLight);
 
-    const grid = new THREE.GridHelper(12, 24, 0x47749b, 0x263746);
-    grid.position.y = -0.85;
+    const grid = new THREE.GridHelper(20, 40, 0x6b9bc4, 0x3b5369);
+    grid.position.y = -0.76;
+    grid.material.transparent = true;
+    grid.material.opacity = 0.82;
     scene.add(grid);
 
-    const axes = new THREE.AxesHelper(1.8);
+    const axes = new THREE.AxesHelper(2.2);
     scene.add(axes);
 
-    const cube = new THREE.Mesh(
-      new THREE.BoxGeometry(1.4, 1.4, 1.4),
-      [
-        new THREE.MeshStandardMaterial({ color: 0x3988d8, roughness: 0.42 }),
-        new THREE.MeshStandardMaterial({ color: 0x3988d8, roughness: 0.42 }),
-        new THREE.MeshStandardMaterial({ color: 0x56a5ef, roughness: 0.42 }),
-        new THREE.MeshStandardMaterial({ color: 0x245b91, roughness: 0.42 }),
-        new THREE.MeshStandardMaterial({ color: 0x3988d8, roughness: 0.42 }),
-        new THREE.MeshStandardMaterial({ color: 0x3988d8, roughness: 0.42 })
-      ]
-    );
+    const materials = [
+      0x3988d8, 0x3988d8, 0x65b5ff,
+      0x245b91, 0x3988d8, 0x3988d8
+    ].map(color => new THREE.MeshStandardMaterial({ color, roughness: 0.38, metalness: 0.08 }));
+    const cube = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 1.5), materials);
     scene.add(cube);
     updateCamera();
 
@@ -67,59 +64,69 @@
     let rotationEnabled = true;
 
     function setRotation(enabled) {
-      rotationEnabled = enabled;
+      rotationEnabled = Boolean(enabled);
       if (!rotationButton) return;
-      rotationButton.textContent = enabled ? "עצור סיבוב" : "הפעל סיבוב";
-      rotationButton.setAttribute("aria-label", enabled ? "עצור את סיבוב הקובייה" : "הפעל את סיבוב הקובייה");
-      rotationButton.setAttribute("aria-pressed", String(!enabled));
+      rotationButton.textContent = rotationEnabled ? "עצור סיבוב" : "הפעל סיבוב";
+      rotationButton.setAttribute("aria-label", rotationEnabled ? "עצור את סיבוב הקובייה" : "הפעל את סיבוב הקובייה");
+      rotationButton.setAttribute("aria-pressed", String(!rotationEnabled));
     }
-    if (rotationButton) rotationButton.addEventListener("click", () => setRotation(!rotationEnabled));
+    if (rotationButton) {
+      rotationButton.addEventListener("click", () => setRotation(!rotationEnabled));
+      setRotation(true);
+    }
 
     function zoom(factor) {
-      radius = Math.max(2.4, Math.min(18, radius * factor));
+      radius = Math.max(2.5, Math.min(24, radius * factor));
       updateCamera();
     }
     if (zoomIn) zoomIn.addEventListener("click", () => zoom(0.82));
     if (zoomOut) zoomOut.addEventListener("click", () => zoom(1.22));
 
-    const pointers = new Map();
-    let lastX = 0, lastY = 0, lastPinch = 0;
-    canvas.addEventListener("pointerdown", (event) => {
-      event.preventDefault();
-      canvas.setPointerCapture(event.pointerId);
-      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      if (pointers.size === 1) {
-        lastX = event.clientX;
-        lastY = event.clientY;
-      } else if (pointers.size === 2) {
-        const pts = Array.from(pointers.values());
-        lastPinch = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-      }
-    });
-    canvas.addEventListener("pointermove", (event) => {
-      if (!pointers.has(event.pointerId)) return;
-      event.preventDefault();
-      const previous = pointers.get(event.pointerId);
-      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      if (pointers.size === 1) {
-        azimuth -= (event.clientX - previous.x) * 0.008;
-        elevation -= (event.clientY - previous.y) * 0.008;
-        updateCamera();
-      } else if (pointers.size === 2) {
-        const pts = Array.from(pointers.values());
-        const distance = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-        if (lastPinch > 0 && distance > 0) zoom(lastPinch / distance);
-        lastPinch = distance;
-      }
-    });
-    function endPointer(event) {
-      pointers.delete(event.pointerId);
-      if (pointers.size < 2) lastPinch = 0;
+    const activePointers = new Map();
+    let previousPinchDistance = 0;
+
+    function distanceBetweenTwoPointers() {
+      const points = Array.from(activePointers.values());
+      return Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
     }
-    canvas.addEventListener("pointerup", endPointer);
-    canvas.addEventListener("pointercancel", endPointer);
-    canvas.addEventListener("lostpointercapture", endPointer);
-    canvas.addEventListener("wheel", (event) => {
+
+    canvas.addEventListener("pointerdown", event => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      event.preventDefault();
+      activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      try { canvas.setPointerCapture(event.pointerId); } catch (_) {}
+      if (activePointers.size === 2) previousPinchDistance = distanceBetweenTwoPointers();
+    }, { passive: false });
+
+    canvas.addEventListener("pointermove", event => {
+      if (!activePointers.has(event.pointerId)) return;
+      event.preventDefault();
+      const previous = activePointers.get(event.pointerId);
+      const current = { x: event.clientX, y: event.clientY };
+      activePointers.set(event.pointerId, current);
+
+      if (activePointers.size === 1) {
+        azimuth -= (current.x - previous.x) * 0.009;
+        elevation -= (current.y - previous.y) * 0.009;
+        updateCamera();
+      } else if (activePointers.size >= 2) {
+        const nextDistance = distanceBetweenTwoPointers();
+        if (previousPinchDistance > 0 && nextDistance > 0) {
+          zoom(previousPinchDistance / nextDistance);
+        }
+        previousPinchDistance = nextDistance;
+      }
+    }, { passive: false });
+
+    function releasePointer(event) {
+      activePointers.delete(event.pointerId);
+      previousPinchDistance = activePointers.size === 2 ? distanceBetweenTwoPointers() : 0;
+    }
+    canvas.addEventListener("pointerup", releasePointer);
+    canvas.addEventListener("pointercancel", releasePointer);
+    canvas.addEventListener("lostpointercapture", releasePointer);
+
+    canvas.addEventListener("wheel", event => {
       event.preventDefault();
       zoom(event.deltaY > 0 ? 1.08 : 0.92);
     }, { passive: false });
@@ -132,14 +139,16 @@
       camera.updateProjectionMatrix();
     }
     window.addEventListener("resize", resize);
+    window.addEventListener("orientationchange", resize);
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", resize);
     resize();
 
     let animationFrame = 0;
     function animate() {
       animationFrame = window.requestAnimationFrame(animate);
-      if (rotationEnabled && pointers.size === 0) {
-        cube.rotation.x += 0.006;
-        cube.rotation.y += 0.008;
+      if (rotationEnabled && activePointers.size === 0) {
+        cube.rotation.x += 0.005;
+        cube.rotation.y += 0.007;
       }
       renderer.render(scene, camera);
     }
@@ -150,10 +159,13 @@
       dispose() {
         window.cancelAnimationFrame(animationFrame);
         window.removeEventListener("resize", resize);
+        window.removeEventListener("orientationchange", resize);
+        if (window.visualViewport) window.visualViewport.removeEventListener("resize", resize);
         cube.geometry.dispose();
-        cube.material.forEach(material => material.dispose());
+        materials.forEach(material => material.dispose());
         grid.geometry.dispose();
-        grid.material.dispose();
+        if (Array.isArray(grid.material)) grid.material.forEach(m => m.dispose());
+        else grid.material.dispose();
         axes.geometry.dispose();
         renderer.dispose();
         canvas.remove();
