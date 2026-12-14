@@ -23,13 +23,11 @@
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     workspace.prepend(canvas);
 
-    const rotationButton = document.createElement("button");
-    rotationButton.type = "button";
-    rotationButton.id = "rotation-toggle";
-    rotationButton.textContent = "עצור סיבוב";
-    rotationButton.setAttribute("aria-label", "עצור את סיבוב הקובייה");
-    rotationButton.setAttribute("aria-pressed", "false");
-    workspace.appendChild(rotationButton);
+    const rotationButton = workspace.querySelector("#rotation-toggle");
+    if (!rotationButton) {
+      console.error("לא נמצא כפתור עצירת הסיבוב.");
+      return null;
+    }
 
     let rotationEnabled = true;
     rotationButton.addEventListener("click", function () {
