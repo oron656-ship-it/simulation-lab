@@ -24,7 +24,38 @@
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     workspace.prepend(canvas);
 
-    const rotationButton = workspace.querySelector("#rotation-toggle");
+    const rotationButton = workspace.querySelector("#rotation-toggle");    
+    // ---- Touch input (step 1: detection only, no movement yet) ----
+    const title = workspace.querySelector("h1");
+    const originalTitle = title ? title.textContent : "";
+    const activePointers = new Map();
+
+    function showTouchStatus() {
+      if (!title) return;
+      if (activePointers.size === 0) {
+        title.textContent = originalTitle;
+      } else {
+        title.textContent = "מגע: " + activePointers.size + " אצבע/אצבעות";
+      }
+    }
+
+    canvas.addEventListener("pointerdown", function (event) {
+      canvas.setPointerCapture(event.pointerId);
+      activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      showTouchStatus();
+    });
+
+    canvas.addEventListener("pointermove", function (event) {
+      if (!activePointers.has(event.pointerId)) return;
+      activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    });
+
+    function endPointer(event) {
+      activePointers.delete(event.pointerId);
+      showTouchStatus();
+    }
+    canvas.addEventListener("pointerup", endPointer);
+    canvas.addEventListener("pointercancel", endPointer);
     if (!rotationButton) {
       console.error("לא נמצא כפתור עצירת הסיבוב.");
       return null;
