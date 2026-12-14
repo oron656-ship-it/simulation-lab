@@ -39,7 +39,13 @@
       );
       rotationButton.setAttribute("aria-pressed", String(!rotationEnabled));
     });
+    // Grid on the floor (XZ plane): 10 x 10 units, one line per unit
+    const grid = new THREE.GridHelper(10, 10, 0x3a4a5c, 0x243140);
+    scene.add(grid);
 
+    // XYZ axes: red = X, green = Y, blue = Z; length 3 units
+    const axes = new THREE.AxesHelper(3);
+    scene.add(axes);
     scene.add(new THREE.AmbientLight(0xffffff, 0.6));
 
     const light = new THREE.DirectionalLight(0xffffff, 0.8);
@@ -83,6 +89,10 @@
         window.removeEventListener("resize", resize);
         cube.geometry.dispose();
         cube.material.dispose();
+                grid.geometry.dispose();
+        grid.material.dispose();
+        axes.geometry.dispose();
+        axes.material.dispose();
         renderer.dispose();
         rotationButton.remove();
       }
