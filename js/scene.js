@@ -1,4 +1,4 @@
-/* Three.js scene setup with lightweight, dependency-free orbit controls. */
+/* Simulation Lab — interactive 3D workspace */
 (function () {
   "use strict";
 
@@ -11,25 +11,16 @@
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0b0f14);
 
-    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
-    const target = new THREE.Vector3(0, 0, 0);
-    let cameraRadius = 4;
-    let cameraTheta = 0;
-    let cameraPhi = Math.PI / 2;
-
-    function updateCamera() {
-      cameraPhi = Math.max(0.15, Math.min(Math.PI - 0.15, cameraPhi));
-      cameraRadius = Math.max(1.8, Math.min(12, cameraRadius));
-      camera.position.set(
-        target.x + cameraRadius * Math.sin(cameraPhi) * Math.sin(cameraTheta),
-        target.y + cameraRadius * Math.cos(cameraPhi),
-        target.z + cameraRadius * Math.sin(cameraPhi) * Math.cos(cameraTheta)
-      );
-      camera.lookAt(target);
-    }
-    updateCamera();
+    const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
+    let cameraDistance = 6;
+    camera.position.set(0, 3.2, cameraDistance);
+    camera.lookAt(0, 0, 0);
 
     const canvas = document.createElement("canvas");
+    canvas.setAttribute("aria-label", "משטח תלת־ממדי. גרור כדי לסובב את הקובייה וצבוט כדי לשנות זום.");
+    canvas.style.touchAction = "none";
+    canvas.style.pointerEvents = "auto";
+
     const renderer = new THREE.WebGLRenderer({
       canvas: canvas,
       antialias: true,
@@ -46,104 +37,107 @@
     }
 
     let rotationEnabled = true;
-    function toggleRotation() {
-      rotationEnabled = !rotationEnabled;
+    function updateRotationButton() {
       rotationButton.textContent = rotationEnabled ? "עצור סיבוב" : "הפעל סיבוב";
-      rotationButton.setAttribute(
-        "aria-label",
-        rotationEnabled ? "עצור את סיבוב הקובייה" : "הפעל את סיבוב הקובייה"
-      );
+      rotationButton.setAttribute("aria-label", rotationEnabled ? "עצור את סיבוב הקובייה" : "הפעל את סיבוב הקובייה");
       rotationButton.setAttribute("aria-pressed", String(!rotationEnabled));
     }
+    function toggleRotation() {
+      rotationEnabled = !rotationEnabled;
+      updateRotationButton();
+    }
+    updateRotationButton();
     rotationButton.addEventListener("click", toggleRotation);
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.6));
-
-    const light = new THREE.DirectionalLight(0xffffff, 0.8);
-    light.position.set(3, 4, 5);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+    const light = new THREE.DirectionalLight(0xffffff, 1.0);
+    light.position.set(4, 6, 5);
     scene.add(light);
 
-    // Subtle ground grid gives the 3D workspace a stable spatial reference.
-    const grid = new THREE.GridHelper(20, 40, 0x36516b, 0x1d2a38);
-    grid.position.y = -0.8;
+    // Visible ground grid, viewed from an elevated camera angle.
+    const grid = new THREE.GridHelper(20, 40, 0x527da3, 0x30465d);
+    grid.position.y = -0.85;
     grid.material.transparent = true;
-    grid.material.opacity = 0.38;
+    grid.material.opacity = 0.8;
     scene.add(grid);
 
     const cube = new THREE.Mesh(
       new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshStandardMaterial({ color: 0x3a8eef })
+      new THREE.MeshStandardMaterial({ color: 0x3a8eef, roughness: 0.55, metalness: 0.08 })
     );
     scene.add(cube);
 
-    // Drag with one finger/mouse to orbit; pinch or wheel to zoom.
-    const activePointers = new Map();
-    let lastPointer = null;
-    let lastPinchDistance = 0;
+    // One-finger drag rotates the model; two-finger pinch zooms the camera.
+    const pointers = new Map();
+    let previousPoint = null;
+    let previousPinchDistance = 0;
 
-    function pointerDown(event) {
-      if (event.pointerType === "mouse" && event.button !== 0) return;
-      activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      lastPointer = { x: event.clientX, y: event.clientY };
-      if (activePointers.size === 2) {
-        const points = Array.from(activePointers.values());
-        lastPinchDistance = Math.hypot(
-          points[0].x - points[1].x,
-          points[0].y - points[1].y
-        );
-      }
-      if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
+    function distanceBetween(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
     }
 
-    function pointerMove(event) {
-      if (!activePointers.has(event.pointerId)) return;
-      const previous = activePointers.get(event.pointerId);
-      activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    function onPointerDown(event) {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      event.preventDefault();
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      previousPoint = { x: event.clientX, y: event.clientY };
+      if (pointers.size === 2) {
+        const pair = Array.from(pointers.values());
+        previousPinchDistance = distanceBetween(pair[0], pair[1]);
+      }
+      if (canvas.setPointerCapture) {
+        try { canvas.setPointerCapture(event.pointerId); } catch (_) {}
+      }
+    }
 
-      if (activePointers.size >= 2) {
-        const points = Array.from(activePointers.values());
-        const distance = Math.hypot(
-          points[0].x - points[1].x,
-          points[0].y - points[1].y
-        );
-        if (lastPinchDistance > 0 && distance > 0) {
-          cameraRadius *= lastPinchDistance / distance;
-          updateCamera();
+    function onPointerMove(event) {
+      if (!pointers.has(event.pointerId)) return;
+      event.preventDefault();
+      const oldPoint = pointers.get(event.pointerId);
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+      if (pointers.size >= 2) {
+        const pair = Array.from(pointers.values());
+        const nextDistance = distanceBetween(pair[0], pair[1]);
+        if (previousPinchDistance > 0 && nextDistance > 0) {
+          cameraDistance *= previousPinchDistance / nextDistance;
+          cameraDistance = Math.max(2.5, Math.min(14, cameraDistance));
+          camera.position.set(0, cameraDistance * 0.48, cameraDistance);
+          camera.lookAt(0, 0, 0);
         }
-        lastPinchDistance = distance;
-        lastPointer = null;
+        previousPinchDistance = nextDistance;
+        previousPoint = null;
         return;
       }
 
-      const dx = event.clientX - previous.x;
-      const dy = event.clientY - previous.y;
-      cameraTheta -= dx * 0.008;
-      cameraPhi -= dy * 0.008;
-      updateCamera();
-      lastPointer = { x: event.clientX, y: event.clientY };
-    }
-
-    function pointerUp(event) {
-      activePointers.delete(event.pointerId);
-      lastPinchDistance = 0;
-      lastPointer = null;
-      if (activePointers.size === 1) {
-        const remaining = Array.from(activePointers.values())[0];
-        lastPointer = { x: remaining.x, y: remaining.y };
+      if (oldPoint) {
+        const dx = event.clientX - oldPoint.x;
+        const dy = event.clientY - oldPoint.y;
+        cube.rotation.y += dx * 0.012;
+        cube.rotation.x += dy * 0.012;
       }
+      previousPoint = { x: event.clientX, y: event.clientY };
     }
 
-    function wheelZoom(event) {
+    function onPointerUp(event) {
+      pointers.delete(event.pointerId);
+      previousPinchDistance = 0;
+      previousPoint = null;
+    }
+
+    function onWheel(event) {
       event.preventDefault();
-      cameraRadius *= Math.exp(event.deltaY * 0.001);
-      updateCamera();
+      cameraDistance *= Math.exp(event.deltaY * 0.001);
+      cameraDistance = Math.max(2.5, Math.min(14, cameraDistance));
+      camera.position.set(0, cameraDistance * 0.48, cameraDistance);
+      camera.lookAt(0, 0, 0);
     }
 
-    canvas.addEventListener("pointerdown", pointerDown);
-    canvas.addEventListener("pointermove", pointerMove);
-    canvas.addEventListener("pointerup", pointerUp);
-    canvas.addEventListener("pointercancel", pointerUp);
-    canvas.addEventListener("wheel", wheelZoom, { passive: false });
+    canvas.addEventListener("pointerdown", onPointerDown, { passive: false });
+    canvas.addEventListener("pointermove", onPointerMove, { passive: false });
+    canvas.addEventListener("pointerup", onPointerUp);
+    canvas.addEventListener("pointercancel", onPointerUp);
+    canvas.addEventListener("wheel", onWheel, { passive: false });
 
     function resize() {
       const width = Math.max(workspace.clientWidth, 1);
@@ -152,7 +146,6 @@
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
     }
-
     window.addEventListener("resize", resize);
     resize();
 
@@ -160,8 +153,8 @@
     function animate() {
       animationFrame = window.requestAnimationFrame(animate);
       if (rotationEnabled) {
-        cube.rotation.x += 0.01;
-        cube.rotation.y += 0.01;
+        cube.rotation.x += 0.008;
+        cube.rotation.y += 0.012;
       }
       renderer.render(scene, camera);
     }
@@ -175,11 +168,11 @@
         window.cancelAnimationFrame(animationFrame);
         window.removeEventListener("resize", resize);
         rotationButton.removeEventListener("click", toggleRotation);
-        canvas.removeEventListener("pointerdown", pointerDown);
-        canvas.removeEventListener("pointermove", pointerMove);
-        canvas.removeEventListener("pointerup", pointerUp);
-        canvas.removeEventListener("pointercancel", pointerUp);
-        canvas.removeEventListener("wheel", wheelZoom);
+        canvas.removeEventListener("pointerdown", onPointerDown);
+        canvas.removeEventListener("pointermove", onPointerMove);
+        canvas.removeEventListener("pointerup", onPointerUp);
+        canvas.removeEventListener("pointercancel", onPointerUp);
+        canvas.removeEventListener("wheel", onWheel);
         cube.geometry.dispose();
         cube.material.dispose();
         grid.geometry.dispose();
