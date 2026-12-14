@@ -28,7 +28,26 @@
     const title = workspace.querySelector("h1");
     const originalTitle = title ? title.textContent : "";
     const activePointers = new Map();
+    // Camera orbit state: starts from the current camera position
+    const orbitTarget = new THREE.Vector3(0, 0, 0);
+    const startOffset = camera.position.clone().sub(orbitTarget);
+    const orbitRadius = startOffset.length();
+    let orbitYaw = Math.atan2(startOffset.x, startOffset.z);
+    let orbitPitch = Math.asin(startOffset.y / orbitRadius);
+    const ORBIT_SPEED = 0.005;
+    const MAX_PITCH = Math.PI / 2 - 0.05;
 
+    // Places the camera on a sphere around the target, using yaw and pitch
+    function updateCamera() {
+      const cosPitch = Math.cos(orbitPitch);
+      camera.position.set(
+        orbitTarget.x + orbitRadius * cosPitch * Math.sin(orbitYaw),
+        orbitTarget.y + orbitRadius * Math.sin(orbitPitch),
+        orbitTarget.z + orbitRadius * cosPitch * Math.cos(orbitYaw)
+      );
+      camera.lookAt(orbitTarget);
+    }
+    updateCamera();
     function showTouchStatus() {
       if (!title) return;
       if (activePointers.size === 0) {
@@ -44,8 +63,20 @@
       showTouchStatus();
     });
 
-    canvas.addEventListener("pointermove", function (event) {
-      if (!activePointers.has(event.pointerId)) return;
+        canvas.addEventListener("pointermove", function (event) {
+      const previous = activePointers.get(event.pointerId);
+      if (!previous) return;
+
+      // One finger rotates the camera. Two fingers will zoom in a later step.
+      if (activePointers.size === 1) {
+        const dx = event.clientX - previous.x;
+        const dy = event.clientY - previous.y;
+        orbitYaw -= dx * ORBIT_SPEED;
+        orbitPitch += dy * ORBIT_SPEED;
+        orbitPitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, orbitPitch));
+        updateCamera();
+      }
+
       activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     });
 
