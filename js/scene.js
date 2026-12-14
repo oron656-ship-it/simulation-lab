@@ -1,4 +1,4 @@
-/* Three.js scene setup. Exposes a small API for the app shell. */
+/* Three.js scene setup with lightweight, dependency-free orbit controls. */
 (function () {
   "use strict";
 
@@ -12,7 +12,22 @@
     scene.background = new THREE.Color(0x0b0f14);
 
     const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
-    camera.position.z = 4;
+    const target = new THREE.Vector3(0, 0, 0);
+    let cameraRadius = 4;
+    let cameraTheta = 0;
+    let cameraPhi = Math.PI / 2;
+
+    function updateCamera() {
+      cameraPhi = Math.max(0.15, Math.min(Math.PI - 0.15, cameraPhi));
+      cameraRadius = Math.max(1.8, Math.min(12, cameraRadius));
+      camera.position.set(
+        target.x + cameraRadius * Math.sin(cameraPhi) * Math.sin(cameraTheta),
+        target.y + cameraRadius * Math.cos(cameraPhi),
+        target.z + cameraRadius * Math.sin(cameraPhi) * Math.cos(cameraTheta)
+      );
+      camera.lookAt(target);
+    }
+    updateCamera();
 
     const canvas = document.createElement("canvas");
     const renderer = new THREE.WebGLRenderer({
@@ -26,11 +41,12 @@
     const rotationButton = workspace.querySelector("#rotation-toggle");
     if (!rotationButton) {
       console.error("לא נמצא כפתור עצירת הסיבוב.");
+      renderer.dispose();
       return null;
     }
 
     let rotationEnabled = true;
-    rotationButton.addEventListener("click", function () {
+    function toggleRotation() {
       rotationEnabled = !rotationEnabled;
       rotationButton.textContent = rotationEnabled ? "עצור סיבוב" : "הפעל סיבוב";
       rotationButton.setAttribute(
@@ -38,7 +54,8 @@
         rotationEnabled ? "עצור את סיבוב הקובייה" : "הפעל את סיבוב הקובייה"
       );
       rotationButton.setAttribute("aria-pressed", String(!rotationEnabled));
-    });
+    }
+    rotationButton.addEventListener("click", toggleRotation);
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.6));
 
@@ -51,6 +68,75 @@
       new THREE.MeshStandardMaterial({ color: 0x3a8eef })
     );
     scene.add(cube);
+
+    // Drag with one finger/mouse to orbit; pinch or wheel to zoom.
+    const activePointers = new Map();
+    let lastPointer = null;
+    let lastPinchDistance = 0;
+
+    function pointerDown(event) {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      lastPointer = { x: event.clientX, y: event.clientY };
+      if (activePointers.size === 2) {
+        const points = Array.from(activePointers.values());
+        lastPinchDistance = Math.hypot(
+          points[0].x - points[1].x,
+          points[0].y - points[1].y
+        );
+      }
+      if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
+    }
+
+    function pointerMove(event) {
+      if (!activePointers.has(event.pointerId)) return;
+      const previous = activePointers.get(event.pointerId);
+      activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+      if (activePointers.size >= 2) {
+        const points = Array.from(activePointers.values());
+        const distance = Math.hypot(
+          points[0].x - points[1].x,
+          points[0].y - points[1].y
+        );
+        if (lastPinchDistance > 0 && distance > 0) {
+          cameraRadius *= lastPinchDistance / distance;
+          updateCamera();
+        }
+        lastPinchDistance = distance;
+        lastPointer = null;
+        return;
+      }
+
+      const dx = event.clientX - previous.x;
+      const dy = event.clientY - previous.y;
+      cameraTheta -= dx * 0.008;
+      cameraPhi -= dy * 0.008;
+      updateCamera();
+      lastPointer = { x: event.clientX, y: event.clientY };
+    }
+
+    function pointerUp(event) {
+      activePointers.delete(event.pointerId);
+      lastPinchDistance = 0;
+      lastPointer = null;
+      if (activePointers.size === 1) {
+        const remaining = Array.from(activePointers.values())[0];
+        lastPointer = { x: remaining.x, y: remaining.y };
+      }
+    }
+
+    function wheelZoom(event) {
+      event.preventDefault();
+      cameraRadius *= Math.exp(event.deltaY * 0.001);
+      updateCamera();
+    }
+
+    canvas.addEventListener("pointerdown", pointerDown);
+    canvas.addEventListener("pointermove", pointerMove);
+    canvas.addEventListener("pointerup", pointerUp);
+    canvas.addEventListener("pointercancel", pointerUp);
+    canvas.addEventListener("wheel", wheelZoom, { passive: false });
 
     function resize() {
       const width = Math.max(workspace.clientWidth, 1);
@@ -81,10 +167,16 @@
       dispose: function () {
         window.cancelAnimationFrame(animationFrame);
         window.removeEventListener("resize", resize);
+        rotationButton.removeEventListener("click", toggleRotation);
+        canvas.removeEventListener("pointerdown", pointerDown);
+        canvas.removeEventListener("pointermove", pointerMove);
+        canvas.removeEventListener("pointerup", pointerUp);
+        canvas.removeEventListener("pointercancel", pointerUp);
+        canvas.removeEventListener("wheel", wheelZoom);
         cube.geometry.dispose();
         cube.material.dispose();
         renderer.dispose();
-        rotationButton.remove();
+        if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
       }
     };
   }
