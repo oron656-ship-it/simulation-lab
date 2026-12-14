@@ -4,159 +4,26 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0b0f14">
+  <meta name="description" content="סביבת עבודה תלת־ממדית וסימולציות הנדסיות">
   <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="styles.css">
   <title>מעבדת ההדמיות</title>
-  <style>
-    /* Remove default browser margins */
-    html, body {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      height: 100%;
-    }
-
-    /* Lock the page: no scrolling, no bounce, no pull-to-refresh */
-    html, body {
-      overflow: hidden;
-      overscroll-behavior: none;
-      position: fixed;
-      inset: 0;
-      touch-action: none;
-    }
-
-    body {
-      background: #0b0f14;
-      color: #e6edf3;
-      font-family: system-ui, sans-serif;
-    }
-
-    /* Workspace fills the whole screen */
-    #workspace {
-      position: absolute;
-      inset: 0;
-      overflow: hidden;
-    }
-
-    /* The 3D canvas covers the whole workspace, behind everything else */
-    #workspace canvas {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      z-index: 0;
-    }
-
-    /* The title sits at the top, below the notch */
-    #workspace h1 {
-      position: absolute;
-      top: env(safe-area-inset-top);
-      left: 0;
-      right: 0;
-      margin: 0;
-      padding: 12px 16px;
-      text-align: center;
-      font-size: 1.2rem;
-      z-index: 1;
-      pointer-events: none;
-    }
-
-    /* Bottom navigation bar: fixed to the bottom, above the canvas */
-    #bottom-nav {
-      position: absolute;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      z-index: 2;
-      display: flex;
-      justify-content: space-around;
-      align-items: center;
-      background: rgba(20, 26, 34, 0.92);
-      border-top: 1px solid #2a3440;
-      /* Leave room for the iPhone home bar */
-      padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
-    }
-
-    #bottom-nav button {
-      flex: 1;
-      margin: 0 4px;
-      padding: 10px 0;
-      background: #1e2833;
-      color: #e6edf3;
-      border: 1px solid #2a3440;
-      border-radius: 10px;
-      font-size: 0.95rem;
-    }
-        /* Prevent text selection and the iPhone long-press menu on the UI */
-    html, body, #workspace, #bottom-nav, #bottom-nav button, #workspace h1 {
-      -webkit-user-select: none;
-      user-select: none;
-      -webkit-touch-callout: none;
-    }
-  </style>
 </head>
 <body>
-  <div id="workspace">
+  <main id="workspace">
     <h1>מעבדת ההדמיות</h1>
-
-    <!-- Bottom navigation: buttons do nothing yet -->
-    <nav id="bottom-nav">
-      <button type="button">מודל</button>
-      <button type="button">סימולציה</button>
-      <button type="button">רכיבים</button>
-      <button type="button">הגדרות</button>
+    <nav id="bottom-nav" aria-label="ניווט ראשי">
+      <button type="button" aria-pressed="true">מודל</button>
+      <button type="button" aria-pressed="false">סימולציה</button>
+      <button type="button" aria-pressed="false">רכיבים</button>
+      <button type="button" aria-pressed="false">הגדרות</button>
     </nav>
-  </div>
+  </main>
 
+  <!-- Three.js remains an external library; app code is kept in local files. -->
   <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
-  <script>
-    // Create the 3D scene
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0b0f14);
-
-    // Camera: field of view, aspect ratio, near and far limits
-    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
-    camera.position.z = 4;
-
-    // Renderer: draws the scene into a canvas
-    const canvas = document.createElement('canvas');
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    // Insert the canvas before the title and the nav, so they stay on top
-    document.getElementById('workspace').prepend(canvas);
-
-    // Simple lighting
-    scene.add(new THREE.AmbientLight(0xffffff, 0.6));
-    const light = new THREE.DirectionalLight(0xffffff, 0.8);
-    light.position.set(3, 4, 5);
-    scene.add(light);
-
-    // A test cube
-    const cube = new THREE.Mesh(
-      new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshStandardMaterial({ color: 0x3a8eef })
-    );
-    scene.add(cube);
-
-    // Fit the drawing area to the screen size.
-    // The "false" flag stops Three.js from setting the canvas size itself.
-    function resize() {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      renderer.setSize(w, h, false);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-    }
-    window.addEventListener('resize', resize);
-    resize();
-
-    // Animation loop: rotate the cube and draw each frame
-    function animate() {
-      requestAnimationFrame(animate);
-      cube.rotation.x += 0.01;
-      cube.rotation.y += 0.01;
-      renderer.render(scene, camera);
-    }
-    animate();
-  </script>
+  <script src="js/scene.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
 </body>
 </html>
