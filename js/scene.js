@@ -122,8 +122,13 @@
         cube.material.dispose();
                 grid.geometry.dispose();
         grid.material.dispose();
-        axes.geometry.dispose();
-        axes.material.dispose();
+                axes.traverse(function (child) {
+          if (child.geometry) child.geometry.dispose();
+        });
+        axisMaterials.forEach(function (material) {
+          material.dispose();
+        });
+        
         renderer.dispose();
         rotationButton.remove();
       }
