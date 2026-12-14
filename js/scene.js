@@ -12,7 +12,8 @@
     scene.background = new THREE.Color(0x0b0f14);
 
     const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
-    camera.position.z = 4;
+        camera.position.set(3, 3, 5);
+    camera.lookAt(0, 0, 0);
 
     const canvas = document.createElement("canvas");
     const renderer = new THREE.WebGLRenderer({
