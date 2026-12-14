@@ -17,32 +17,33 @@ test("automatic rotation can be stopped and restarted", async ({ page }) => {
   await expect(button).toHaveAttribute("aria-pressed", "false");
 });
 
-test("zoom controls respond to repeated taps", async ({ page }) => {
+test("zoom buttons change camera distance in both directions", async ({ page }) => {
   const canvas = page.locator("#simulation-canvas");
+  const initial = Number(await canvas.getAttribute("data-camera-radius"));
   await page.locator("#zoom-in").click();
-  await page.locator("#zoom-in").click();
+  const closer = Number(await canvas.getAttribute("data-camera-radius"));
+  expect(closer).toBeLessThan(initial);
   await page.locator("#zoom-out").click();
-  await expect(canvas).toBeVisible();
+  const farther = Number(await canvas.getAttribute("data-camera-radius"));
+  expect(farther).toBeGreaterThan(closer);
 });
 
-test("dragging the canvas supports manual orbit", async ({ page }) => {
+test("dragging the canvas changes the manual camera orbit", async ({ page }) => {
+  await page.locator("#rotation-toggle").click();
   const canvas = page.locator("#simulation-canvas");
+  const before = Number(await canvas.getAttribute("data-camera-azimuth"));
   const box = await canvas.boundingBox();
-  const before = await canvas.screenshot();
   await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.55);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.62, box.y + box.height * 0.43, { steps: 8 });
   await page.mouse.up();
-  const after = await canvas.screenshot();
-  expect(Buffer.compare(before, after)).not.toBe(0);
+  const after = Number(await canvas.getAttribute("data-camera-azimuth"));
+  expect(Math.abs(after - before)).toBeGreaterThan(0.1);
 });
 
-test("grid and axes are created with the 3D scene", async ({ page }) => {
-  const label = await page.locator("#simulation-canvas").getAttribute("aria-label");
-  expect(label).toContain("תלת ממדית");
-  const hasGrid = await page.evaluate(() => {
-    const canvas = document.querySelector("#simulation-canvas");
-    return !!canvas && !!window.SimulationScene;
-  });
-  expect(hasGrid).toBeTruthy();
+test("the scene creates a visible grid and coordinate axes", async ({ page }) => {
+  const canvas = page.locator("#simulation-canvas");
+  await expect(canvas).toHaveAttribute("data-scene-ready", "true");
+  await expect(canvas).toHaveAttribute("data-grid-visible", "true");
+  await expect(canvas).toHaveAttribute("data-axes-visible", "true");
 });
