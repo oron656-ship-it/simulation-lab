@@ -32,6 +32,9 @@
     const orbitTarget = new THREE.Vector3(0, 0, 0);
     const startOffset = camera.position.clone().sub(orbitTarget);
     const orbitRadius = startOffset.length();
+        let orbitRadius = startOffset.length();
+    const MIN_RADIUS = 2;
+    const MAX_RADIUS = 12;
     let orbitYaw = Math.atan2(startOffset.x, startOffset.z);
     let orbitPitch = Math.asin(startOffset.y / orbitRadius);
     const ORBIT_SPEED = 0.005;
@@ -63,11 +66,11 @@
       showTouchStatus();
     });
 
-        canvas.addEventListener("pointermove", function (event) {
+            canvas.addEventListener("pointermove", function (event) {
       const previous = activePointers.get(event.pointerId);
       if (!previous) return;
 
-      // One finger rotates the camera. Two fingers will zoom in a later step.
+      // One finger: rotate the camera around the cube
       if (activePointers.size === 1) {
         const dx = event.clientX - previous.x;
         const dy = event.clientY - previous.y;
@@ -77,30 +80,28 @@
         updateCamera();
       }
 
+      // Two fingers: pinch to zoom. Compare the distance between the fingers before and after the move
+      if (activePointers.size === 2) {
+        let other = null;
+        activePointers.forEach(function (position, id) {
+          if (id !== event.pointerId) other = position;
+        });
+
+        if (other) {
+          const oldDistance = Math.hypot(previous.x - other.x, previous.y - other.y);
+          const newDistance = Math.hypot(event.clientX - other.x, event.clientY - other.y);
+
+          if (oldDistance > 0 && newDistance > 0) {
+            // Fingers moving apart (newDistance larger) brings the camera closer
+            const newRadius = orbitRadius * (oldDistance / newDistance);
+            orbitRadius = Math.max(MIN_RADIUS, Math.min(MAX_RADIUS, newRadius));
+            updateCamera();
+          }
+        }
+      }
+
       activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     });
-
-    function endPointer(event) {
-      activePointers.delete(event.pointerId);
-      showTouchStatus();
-    }
-    canvas.addEventListener("pointerup", endPointer);
-    canvas.addEventListener("pointercancel", endPointer);
-
-    const rotationButton = workspace.querySelector("#rotation-toggle");
-    if (!rotationButton) {
-      console.error("לא נמצא כפתור עצירת הסיבוב.");
-      return null;
-    }
-
-    let rotationEnabled = true;
-    rotationButton.addEventListener("click", function () {
-      rotationEnabled = !rotationEnabled;
-      rotationButton.textContent = rotationEnabled ? "עצור סיבוב" : "הפעל סיבוב";
-      rotationButton.setAttribute(
-        "aria-label",
-        rotationEnabled ? "עצור את סיבוב הקובייה" : "הפעל את סיבוב הקובייה"
-      );
       rotationButton.setAttribute("aria-pressed", String(!rotationEnabled));
     });
 
