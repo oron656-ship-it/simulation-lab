@@ -12,7 +12,7 @@
     scene.background = new THREE.Color(0x0b0f14);
 
     const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
-        camera.position.set(3, 3, 5);
+    camera.position.set(3, 3, 5);
     camera.lookAt(0, 0, 0);
 
     const canvas = document.createElement("canvas");
@@ -24,7 +24,6 @@
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     workspace.prepend(canvas);
 
-    const rotationButton = workspace.querySelector("#rotation-toggle");    
     // ---- Touch input (step 1: detection only, no movement yet) ----
     const title = workspace.querySelector("h1");
     const originalTitle = title ? title.textContent : "";
@@ -56,6 +55,8 @@
     }
     canvas.addEventListener("pointerup", endPointer);
     canvas.addEventListener("pointercancel", endPointer);
+
+    const rotationButton = workspace.querySelector("#rotation-toggle");
     if (!rotationButton) {
       console.error("לא נמצא כפתור עצירת הסיבוב.");
       return null;
@@ -71,9 +72,11 @@
       );
       rotationButton.setAttribute("aria-pressed", String(!rotationEnabled));
     });
+
     // Grid on the floor (XZ plane): 10 x 10 units, one line per unit
     const grid = new THREE.GridHelper(10, 10, 0x3a4a5c, 0x243140);
     scene.add(grid);
+
     // XYZ axes as thin solid bars (red = X, green = Y, blue = Z), length 3 units
     const axes = new THREE.Group();
     const axisLength = 3;
@@ -104,9 +107,7 @@
 
     axes.add(xBar, yBar, zBar);
     scene.add(axes);
-  
-    
-  
+
     scene.add(new THREE.AmbientLight(0xffffff, 0.6));
 
     const light = new THREE.DirectionalLight(0xffffff, 0.8);
@@ -117,8 +118,8 @@
       new THREE.BoxGeometry(1, 1, 1),
       new THREE.MeshStandardMaterial({ color: 0x3a8eef })
     );
-   cube.position.y = 0.5;
-     scene.add(cube);
+    cube.position.y = 0.5;
+    scene.add(cube);
 
     function resize() {
       const width = Math.max(workspace.clientWidth, 1);
@@ -149,17 +150,16 @@
       dispose: function () {
         window.cancelAnimationFrame(animationFrame);
         window.removeEventListener("resize", resize);
-        cube.geometry.dispose();
-        cube.material.dispose();
-                grid.geometry.dispose();
+        grid.geometry.dispose();
         grid.material.dispose();
-                axes.traverse(function (child) {
+        axes.traverse(function (child) {
           if (child.geometry) child.geometry.dispose();
         });
         axisMaterials.forEach(function (material) {
           material.dispose();
         });
-        
+        cube.geometry.dispose();
+        cube.material.dispose();
         renderer.dispose();
         rotationButton.remove();
       }
