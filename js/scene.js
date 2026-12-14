@@ -63,6 +63,13 @@
     light.position.set(3, 4, 5);
     scene.add(light);
 
+    // Subtle ground grid gives the 3D workspace a stable spatial reference.
+    const grid = new THREE.GridHelper(20, 40, 0x36516b, 0x1d2a38);
+    grid.position.y = -0.8;
+    grid.material.transparent = true;
+    grid.material.opacity = 0.38;
+    scene.add(grid);
+
     const cube = new THREE.Mesh(
       new THREE.BoxGeometry(1, 1, 1),
       new THREE.MeshStandardMaterial({ color: 0x3a8eef })
@@ -175,6 +182,8 @@
         canvas.removeEventListener("wheel", wheelZoom);
         cube.geometry.dispose();
         cube.material.dispose();
+        grid.geometry.dispose();
+        grid.material.dispose();
         renderer.dispose();
         if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
       }
