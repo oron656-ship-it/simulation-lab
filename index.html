@@ -6,13 +6,17 @@
   <meta name="theme-color" content="#0b0f14">
   <meta name="description" content="סביבת עבודה תלת־ממדית וסימולציות הנדסיות">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="styles.css?v=rotation-2">
+  <link rel="stylesheet" href="styles.css?v=viewport-3">
   <title>מעבדת ההדמיות</title>
 </head>
 <body>
   <main id="workspace">
     <h1>מעבדת ההדמיות</h1>
     <button type="button" id="rotation-toggle" aria-label="עצור את סיבוב הקובייה" aria-pressed="false">עצור סיבוב</button>
+    <div id="view-controls" aria-label="פקדי תצוגה">
+      <button type="button" id="zoom-in" aria-label="הגדל תצוגה">+</button>
+      <button type="button" id="zoom-out" aria-label="הקטן תצוגה">−</button>
+    </div>
     <nav id="bottom-nav" aria-label="ניווט ראשי">
       <button type="button" aria-pressed="true">מודל</button>
       <button type="button" aria-pressed="false">סימולציה</button>
@@ -20,11 +24,9 @@
       <button type="button" aria-pressed="false">הגדרות</button>
     </nav>
   </main>
-
-  <!-- Three.js remains an external library; app code is kept in local files. -->
   <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
-  <script src="js/scene.js?v=rotation-2"></script>
-  <script src="js/ui.js?v=rotation-2"></script>
-  <script src="js/main.js?v=rotation-2"></script>
+  <script src="js/scene.js?v=viewport-3"></script>
+  <script src="js/ui.js?v=viewport-3"></script>
+  <script src="js/main.js?v=viewport-3"></script>
 </body>
 </html>
