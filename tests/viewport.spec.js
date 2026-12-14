@@ -41,6 +41,32 @@ test("dragging the canvas changes the manual camera orbit", async ({ page }) => 
   expect(Math.abs(after - before)).toBeGreaterThan(0.1);
 });
 
+test("two-finger pinch changes camera distance", async ({ page }) => {
+  const canvas = page.locator("#simulation-canvas");
+  const initial = Number(await canvas.getAttribute("data-camera-radius"));
+  await page.evaluate(() => {
+    const target = document.querySelector("#simulation-canvas");
+    const fire = (type, id, x, y) => target.dispatchEvent(new PointerEvent(type, {
+      pointerId: id, pointerType: "touch", isPrimary: id === 1,
+      clientX: x, clientY: y, bubbles: true, cancelable: true
+    }));
+    fire("pointerdown", 1, 400, 400);
+    fire("pointerdown", 2, 600, 400);
+    fire("pointermove", 2, 700, 400);
+    fire("pointerup", 1, 400, 400);
+    fire("pointerup", 2, 700, 400);
+  });
+  const after = Number(await canvas.getAttribute("data-camera-radius"));
+  expect(after).toBeLessThan(initial);
+});
+
+test("navigation buttons update the selected tab", async ({ page }) => {
+  const simulation = page.locator("#bottom-nav button").nth(1);
+  await simulation.click();
+  await expect(simulation).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#bottom-nav button").first()).toHaveAttribute("aria-pressed", "false");
+});
+
 test("the scene creates a visible grid and coordinate axes", async ({ page }) => {
   const canvas = page.locator("#simulation-canvas");
   await expect(canvas).toHaveAttribute("data-scene-ready", "true");
