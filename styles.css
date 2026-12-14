@@ -98,3 +98,27 @@ body {
   outline: 2px solid #8fc5ff;
   outline-offset: 2px;
 }
+
+
+#rotation-toggle {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 64px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  min-width: 132px;
+  padding: 10px 16px;
+  border: 1px solid #438bd4;
+  border-radius: 12px;
+  background: rgba(30, 40, 51, 0.96);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.95rem;
+  touch-action: manipulation;
+  pointer-events: auto;
+}
+
+#rotation-toggle:focus-visible {
+  outline: 2px solid #8fc5ff;
+  outline-offset: 3px;
+}
