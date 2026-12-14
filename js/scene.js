@@ -25,6 +25,9 @@
         target.z + radius * Math.sin(elevation) * Math.cos(azimuth)
       );
       camera.lookAt(target);
+      canvas.dataset.cameraRadius = radius.toFixed(3);
+      canvas.dataset.cameraAzimuth = azimuth.toFixed(3);
+      canvas.dataset.cameraElevation = elevation.toFixed(3);
     }
 
     const canvas = document.createElement("canvas");
@@ -35,20 +38,23 @@
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     workspace.prepend(canvas);
+    canvas.dataset.sceneReady = "true";
 
     scene.add(new THREE.HemisphereLight(0xdcecff, 0x253344, 1.15));
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.25);
     keyLight.position.set(5, 8, 6);
     scene.add(keyLight);
 
-    const grid = new THREE.GridHelper(20, 40, 0x6b9bc4, 0x3b5369);
+    const grid = new THREE.GridHelper(20, 40, 0x9bcfff, 0x607f9d);
     grid.position.y = -0.76;
     grid.material.transparent = true;
-    grid.material.opacity = 0.82;
+    grid.material.opacity = 0.92;
+    canvas.dataset.gridVisible = "true";
     scene.add(grid);
 
     const axes = new THREE.AxesHelper(2.2);
     scene.add(axes);
+    canvas.dataset.axesVisible = "true";
 
     const materials = [
       0x3988d8, 0x3988d8, 0x65b5ff,
