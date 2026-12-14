@@ -1,10 +1,10 @@
-/* Simulation Lab — global layout and iPhone-safe styling */
+/* Simulation Lab — iPhone-safe landscape workspace */
 :root {
   color-scheme: dark;
   --bg: #0b0f14;
   --text: #e6edf3;
-  --panel: rgba(20, 26, 34, 0.94);
-  --border: #2a3440;
+  --panel: rgba(20, 26, 34, 0.96);
+  --border: #344454;
   --button: #1e2833;
   --button-active: #24558a;
 }
@@ -12,46 +12,55 @@
 html, body {
   margin: 0; padding: 0; width: 100%; height: 100%;
   overflow: hidden; overscroll-behavior: none; position: fixed; inset: 0;
-  touch-action: none; background: var(--bg); color: var(--text);
-  font-family: system-ui, sans-serif; -webkit-user-select: none; user-select: none;
-  -webkit-touch-callout: none;
+  background: var(--bg); color: var(--text);
+  font-family: system-ui, sans-serif;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
-#workspace { position: absolute; inset: 0; overflow: hidden; }
+#workspace { position: absolute; inset: 0; overflow: hidden; isolation: isolate; }
 #simulation-canvas {
   position: absolute; inset: 0; display: block; width: 100%; height: 100%;
-  z-index: 0; touch-action: none;
+  z-index: 0; touch-action: none; cursor: grab;
 }
+#simulation-canvas:active { cursor: grabbing; }
 #workspace h1 {
   position: absolute; top: env(safe-area-inset-top); left: 0; right: 0;
-  margin: 0; padding: 12px 16px; text-align: center; font-size: 1.2rem;
-  z-index: 1; pointer-events: none;
+  margin: 0; padding: 10px 16px; text-align: center; font-size: 1.1rem;
+  z-index: 2; pointer-events: none; text-shadow: 0 2px 8px #000;
 }
 #bottom-nav {
-  position: absolute; left: 0; right: 0; bottom: 0; z-index: 4;
-  display: flex; justify-content: space-around; align-items: center; gap: 4px;
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 5;
+  display: flex; justify-content: space-around; align-items: center; gap: 6px;
   background: var(--panel); border-top: 1px solid var(--border);
-  padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+  padding: 7px 8px calc(7px + env(safe-area-inset-bottom));
 }
-#bottom-nav button, #view-controls button {
-  min-width: 0; padding: 10px 8px; background: var(--button); color: var(--text);
-  border: 1px solid var(--border); border-radius: 10px; font: inherit;
-  touch-action: manipulation; pointer-events: auto;
+#bottom-nav button, #view-controls button, #rotation-toggle {
+  color: var(--text); background: rgba(30,40,51,.97);
+  border: 1px solid var(--border); border-radius: 11px;
+  font: inherit; touch-action: manipulation; pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
 }
-#bottom-nav button { flex: 1; font-size: .95rem; }
-#bottom-nav button[aria-pressed="true"] { background: var(--button-active); border-color: #438bd4; }
+#bottom-nav button { flex: 1; min-width: 0; padding: 10px 5px; font-size: .9rem; }
+#bottom-nav button[aria-pressed="true"] { background: var(--button-active); border-color: #65aef0; }
 #rotation-toggle {
-  position: absolute; top: calc(env(safe-area-inset-top) + 64px); left: 50%;
-  transform: translateX(-50%); z-index: 3; min-width: 132px; padding: 10px 16px;
-  border: 1px solid #438bd4; border-radius: 12px; background: rgba(30,40,51,.96);
-  color: var(--text); font: inherit; font-size: .95rem; touch-action: manipulation;
+  position: absolute; top: calc(env(safe-area-inset-top) + 58px); left: 50%;
+  transform: translateX(-50%); z-index: 4; min-width: 132px; padding: 10px 16px;
+  border-color: #65aef0; font-size: .92rem;
 }
 #view-controls {
-  position: absolute; left: max(16px, env(safe-area-inset-left));
-  bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 3;
+  position: absolute; left: max(14px, env(safe-area-inset-left));
+  bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 4;
   display: flex; gap: 8px;
 }
 #view-controls button {
-  width: 48px; height: 48px; font-size: 1.5rem; line-height: 1;
-  border-color: #438bd4; background: rgba(30,40,51,.96);
+  width: 48px; height: 48px; padding: 0; font-size: 1.55rem; line-height: 1;
+  border-color: #65aef0;
 }
-button:focus-visible { outline: 2px solid #8fc5ff; outline-offset: 3px; }
+button { -webkit-appearance: none; appearance: none; }
+button:focus-visible { outline: 2px solid #a8d4ff; outline-offset: 3px; }
+@media (orientation: portrait) {
+  #workspace::after {
+    content: "לתצוגה נוחה, סובב את האייפון לרוחב";
+    position: absolute; z-index: 1; top: 112px; left: 12px; right: 12px;
+    text-align: center; color: #a9bfd2; font-size: .82rem; pointer-events: none;
+  }
+}
