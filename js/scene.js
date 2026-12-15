@@ -161,7 +161,7 @@
         cube.geometry.dispose();
         cube.material.dispose();
         renderer.dispose();
-        rotationButton.remove();
+
       }
     };
   }
