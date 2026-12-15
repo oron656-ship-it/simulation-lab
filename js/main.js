@@ -14,7 +14,7 @@
     }
 
     if (window.SimulationScene) {
-      window.SimulationScene.create(workspace);
+      window.simulationScene = window.SimulationScene.create(workspace);
     }
   }
 
