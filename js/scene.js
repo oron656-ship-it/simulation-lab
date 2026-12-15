@@ -135,33 +135,82 @@
     const grid = new THREE.GridHelper(10, 10, 0x3a4a5c, 0x243140);
     scene.add(grid);
 
-    // XYZ axes as thin solid bars (red = X, green = Y, blue = Z)
+    // Positive world axes only: X = width, Y = height, Z = depth.
+    // Each axis starts exactly at the world origin and ends at +3 units.
     const axes = new THREE.Group();
     const axisLength = 3;
-    const axisThickness = 0.03;
-    const fullAxisLength = axisLength * 2;
+    const axisThickness = 0.025;
+    const arrowLength = 0.18;
+    const arrowRadius = 0.085;
     const axisMaterials = [
       new THREE.MeshBasicMaterial({ color: 0xff4d4d }),
       new THREE.MeshBasicMaterial({ color: 0x4dff4d }),
       new THREE.MeshBasicMaterial({ color: 0x4d9dff })
     ];
 
-    const xBar = new THREE.Mesh(
-      new THREE.BoxGeometry(fullAxisLength, axisThickness, axisThickness),
-      axisMaterials[0]
-    );
+    function addAxisLabel(letter, color, position) {
+      const labelCanvas = document.createElement("canvas");
+      labelCanvas.width = 128;
+      labelCanvas.height = 128;
+      const context = labelCanvas.getContext("2d");
+      context.clearRect(0, 0, 128, 128);
+      context.font = "bold 88px Arial";
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.fillStyle = color;
+      context.shadowColor = "#000000";
+      context.shadowBlur = 8;
+      context.fillText(letter, 64, 66);
+      const texture = new THREE.CanvasTexture(labelCanvas);
+      const material = new THREE.SpriteMaterial({
+        map: texture,
+        transparent: true,
+        depthTest: false
+      });
+      const sprite = new THREE.Sprite(material);
+      sprite.position.copy(position);
+      sprite.scale.set(0.42, 0.42, 1);
+      sprite.renderOrder = 10;
+      axes.add(sprite);
+    }
 
-    const yBar = new THREE.Mesh(
-      new THREE.BoxGeometry(axisThickness, fullAxisLength, axisThickness),
-      axisMaterials[1]
-    );
+    function addPositiveAxis(direction, material, letter, cssColor) {
+      const barGeometry = new THREE.BoxGeometry(
+        direction === "x" ? axisLength - arrowLength : axisThickness,
+        direction === "y" ? axisLength - arrowLength : axisThickness,
+        direction === "z" ? axisLength - arrowLength : axisThickness
+      );
+      const bar = new THREE.Mesh(barGeometry, material);
+      if (direction === "x") bar.position.x = (axisLength - arrowLength) / 2;
+      if (direction === "y") bar.position.y = (axisLength - arrowLength) / 2;
+      if (direction === "z") bar.position.z = (axisLength - arrowLength) / 2;
 
-    const zBar = new THREE.Mesh(
-      new THREE.BoxGeometry(axisThickness, axisThickness, fullAxisLength),
-      axisMaterials[2]
-    );
+      const arrow = new THREE.Mesh(
+        new THREE.ConeGeometry(arrowRadius, arrowLength, 16),
+        material
+      );
+      if (direction === "x") {
+        arrow.rotation.z = -Math.PI / 2;
+        arrow.position.x = axisLength - arrowLength / 2;
+      } else if (direction === "y") {
+        arrow.position.y = axisLength - arrowLength / 2;
+      } else {
+        arrow.rotation.x = Math.PI / 2;
+        arrow.position.z = axisLength - arrowLength / 2;
+      }
 
-    axes.add(xBar, yBar, zBar);
+      axes.add(bar, arrow);
+      const labelPosition = new THREE.Vector3(
+        direction === "x" ? axisLength + 0.28 : 0,
+        direction === "y" ? axisLength + 0.28 : 0,
+        direction === "z" ? axisLength + 0.28 : 0
+      );
+      addAxisLabel(letter, cssColor, labelPosition);
+    }
+
+    addPositiveAxis("x", axisMaterials[0], "X", "#ff4d4d");
+    addPositiveAxis("y", axisMaterials[1], "Y", "#4dff4d");
+    addPositiveAxis("z", axisMaterials[2], "Z", "#4d9dff");
     scene.add(axes);
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.6));
@@ -233,6 +282,10 @@
         grid.material.dispose();
         axes.traverse(function (child) {
           if (child.geometry) child.geometry.dispose();
+          if (child.material && !axisMaterials.includes(child.material)) {
+            if (child.material.map) child.material.map.dispose();
+            child.material.dispose();
+          }
         });
         axisMaterials.forEach(function (material) {
           material.dispose();
