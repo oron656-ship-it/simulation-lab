@@ -1,0 +1,26 @@
+name: 3D axes runtime tests
+
+on:
+  push:
+    branches:
+      - feature/world-and-object-axes-2026-12-15
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  browser-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run 3D browser tests
+        run: npm test
