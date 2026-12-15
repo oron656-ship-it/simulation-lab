@@ -173,7 +173,7 @@
     scene.add(grid);
 
     // World axes stay fixed at the global origin (0, 0, 0).
-    const worldAxes = createAxisSet(2.6, 0.22, 0.11);
+    const worldAxes = createAxisSet(3, 0.22, 0.11);
     scene.add(worldAxes);
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.6));
