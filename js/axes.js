@@ -1,4 +1,4 @@
-/* World axes: full bidirectional X/Y/Z axes, 3 m each way from origin. */
+/* World axes: positive X/Y/Z directions only, from origin to +3 m. */
 (function () {
   "use strict";
 
@@ -11,9 +11,9 @@
     const texs = [];
 
     const defs = [
-      { name: "X", color: 0xff4d4d, positive: [1, 0, 0], negative: [-1, 0, 0], dimension: 0 },
-      { name: "Y", color: 0x4dff4d, positive: [0, 1, 0], negative: [0, -1, 0], dimension: 1 },
-      { name: "Z", color: 0x4d9dff, positive: [0, 0, 1], negative: [0, 0, -1], dimension: 2 }
+      { name: "X", color: 0xff4d4d, positive: [1, 0, 0], dimension: 0 },
+      { name: "Y", color: 0x4dff4d, positive: [0, 1, 0], dimension: 1 },
+      { name: "Z", color: 0x4d9dff, positive: [0, 0, 1], dimension: 2 }
     ];
 
     function vector(values) {
@@ -46,27 +46,26 @@
 
     defs.forEach(function (axis) {
       const size = [T, T, T];
-      size[axis.dimension] = L * 2;
+      size[axis.dimension] = L;
       const barGeometry = new THREE.BoxGeometry(size[0], size[1], size[2]);
       const barMaterial = new THREE.MeshBasicMaterial({ color: axis.color });
       geos.push(barGeometry);
       mats.push(barMaterial);
-      axes.add(new THREE.Mesh(barGeometry, barMaterial));
+      const bar = new THREE.Mesh(barGeometry, barMaterial);
+      bar.position.copy(vector(axis.positive).multiplyScalar(L / 2));
+      axes.add(bar);
 
-      [axis.positive, axis.negative].forEach(function (directionValues) {
-        const direction = vector(directionValues);
-        const coneGeometry = new THREE.ConeGeometry(0.11, 0.28, 20);
-        const coneMaterial = new THREE.MeshBasicMaterial({ color: axis.color });
-        geos.push(coneGeometry);
-        mats.push(coneMaterial);
-        const arrow = new THREE.Mesh(coneGeometry, coneMaterial);
-        arrow.position.copy(direction).multiplyScalar(L + 0.08);
-        arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
-        axes.add(arrow);
-      });
+      const direction = vector(axis.positive);
+      const coneGeometry = new THREE.ConeGeometry(0.11, 0.28, 20);
+      const coneMaterial = new THREE.MeshBasicMaterial({ color: axis.color });
+      geos.push(coneGeometry);
+      mats.push(coneMaterial);
+      const arrow = new THREE.Mesh(coneGeometry, coneMaterial);
+      arrow.position.copy(direction).multiplyScalar(L + 0.08);
+      arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
+      axes.add(arrow);
 
-      makeLabel(axis.name + "+", axis.color, vector(axis.positive).multiplyScalar(L + 0.48));
-      makeLabel(axis.name + "−", axis.color, vector(axis.negative).multiplyScalar(L + 0.48));
+      makeLabel(axis.name + "+", axis.color, direction.clone().multiplyScalar(L + 0.48));
     });
 
     const originGeometry = new THREE.SphereGeometry(0.075, 20, 16);
