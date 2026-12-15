@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b0f14">
   <meta name="description" content="סביבת עבודה תלת־ממדית וסימולציות הנדסיות">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="styles.css?v=rotation-10">
+  <link rel="stylesheet" href="styles.css?v=xyz-axes-2">
   <title>מעבדת ההדמיות</title>
 </head>
 <body>
@@ -14,6 +14,11 @@
     <h1>מעבדת ההדמיות</h1>
     <button type="button" id="rotation-toggle" aria-label="עצור את סיבוב הקובייה" aria-pressed="false">עצור סיבוב</button>
     <button type="button" id="balance-toggle">איזון הקובייה</button>
+    <aside id="axis-legend" aria-label="מקרא צירי המרחב">
+      <div class="axis-key"><span class="axis-dot axis-x"></span><span><b>X</b> — רוחב</span></div>
+      <div class="axis-key"><span class="axis-dot axis-y"></span><span><b>Y</b> — גובה</span></div>
+      <div class="axis-key"><span class="axis-dot axis-z"></span><span><b>Z</b> — עומק</span></div>
+    </aside>
     <nav id="bottom-nav" aria-label="ניווט ראשי">
       <button type="button" aria-pressed="true">מודל</button>
       <button type="button" aria-pressed="false">סימולציה</button>
@@ -21,10 +26,8 @@
       <button type="button" aria-pressed="false">הגדרות</button>
     </nav>
   </main>
-
-  <!-- Three.js remains an external library; app code is kept in local files. -->
   <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
-  <script src="js/scene.js?v=cube-balance-1"></script>
+  <script src="js/scene.js?v=xyz-axes-2"></script>
   <script src="js/ui.js?v=rotation-9"></script>
   <script src="js/main.js?v=rotation-9"></script>
 </body>
