@@ -124,6 +124,7 @@
     const axes = new THREE.Group();
     const axisLength = 3;
     const axisThickness = 0.03;
+    const fullAxisLength = axisLength * 2;
     const axisMaterials = [
       new THREE.MeshBasicMaterial({ color: 0xff4d4d }),
       new THREE.MeshBasicMaterial({ color: 0x4dff4d }),
@@ -131,22 +132,19 @@
     ];
 
     const xBar = new THREE.Mesh(
-      new THREE.BoxGeometry(axisLength, axisThickness, axisThickness),
+      new THREE.BoxGeometry(fullAxisLength, axisThickness, axisThickness),
       axisMaterials[0]
     );
-    xBar.position.x = axisLength / 2;
 
     const yBar = new THREE.Mesh(
-      new THREE.BoxGeometry(axisThickness, axisLength, axisThickness),
+      new THREE.BoxGeometry(axisThickness, fullAxisLength, axisThickness),
       axisMaterials[1]
     );
-    yBar.position.y = axisLength / 2;
 
     const zBar = new THREE.Mesh(
-      new THREE.BoxGeometry(axisThickness, axisThickness, axisLength),
+      new THREE.BoxGeometry(axisThickness, axisThickness, fullAxisLength),
       axisMaterials[2]
     );
-    zBar.position.z = axisLength / 2;
 
     axes.add(xBar, yBar, zBar);
     scene.add(axes);
