@@ -1,102 +1,83 @@
-/* World axes: X (red), Y (green), Z (blue).
-   Positive side only, 3 m long, origin at grid center (0, 0, 0).
-   Exposes window.SimulationAxes.create(THREE), which returns a THREE.Group.
-   Call group.userData.dispose() before removing the group from the scene. */
+/* World axes: X red, Y green, Z blue. Positive side only, 3 m, origin at (0,0,0). */
 (function () {
   "use strict";
 
   function createAxes(THREE) {
     const axes = new THREE.Group();
-    const axisLength = 3;
-    const axisThickness = 0.03;
+    const L = 3;
+    const T = 0.03;
+    const geos = [];
+    const mats = [];
+    const texs = [];
 
-    const geometries = [];
-    const materials = [];
-    const textures = [];
-
-    function track(list, item) {
-      list.push(item);
-      return item;
-    }
-
-    // Bars: BoxGeometry is centered on its own origin, so shift it by half its length.
-    const barDefs = [
-      { color: 0xff4d4d, size: [axisLength, axisThickness, axisThickness], pos: [axisLength / 2, 0, 0] },
-      { color: 0x4dff4d, size: [axisThickness, axisLength, axisThickness], pos: [0, axisLength / 2, 0] },
-      { color: 0x4d9dff, size: [axisThickness, axisThickness, axisLength], pos: [0, 0, axisLength / 2] }
+    const defs = [
+      { name: "X", color: 0xff4d4d, dir: [1, 0, 0] },
+      { name: "Y", color: 0x4dff4d, dir: [0, 1, 0] },
+      { name: "Z", color: 0x4d9dff, dir: [0, 0, 1] }
     ];
 
-    barDefs.forEach(function (def) {
-      const bar = new THREE.Mesh(
-        track(geometries, new THREE.BoxGeometry(def.size[0], def.size[1], def.size[2])),
-        track(materials, new THREE.MeshBasicMaterial({ color: def.color }))
-      );
-      bar.position.set(def.pos[0], def.pos[1], def.pos[2]);
+    defs.forEach(function (a) {
+      const d = new THREE.Vector3(a.dir[0], a.dir[1], a.dir[2]);
+      const size = [T, T, T];
+      size[a.dir.indexOf(1)] = L;
+
+      // Bar: BoxGeometry is centered, so move it by half its length.
+      const barGeo = new THREE.BoxGeometry(size[0], size[1], size[2]);
+      const barMat = new THREE.MeshBasicMaterial({ color: a.color });
+      geos.push(barGeo);
+      mats.push(barMat);
+      const bar = new THREE.Mesh(barGeo, barMat);
+      bar.position.copy(d).multiplyScalar(L / 2);
       axes.add(bar);
-    });
 
-    // Arrowheads and letter labels at the positive end of each axis.
-    const axisDefs = [
-      { name: "X", color: 0xff4d4d, direction: new THREE.Vector3(1, 0, 0) },
-      { name: "Y", color: 0x4dff4d, direction: new THREE.Vector3(0, 1, 0) },
-      { name: "Z", color: 0x4d9dff, direction: new THREE.Vector3(0, 0, 1) }
-    ];
-
-    function makeAxisLabel(letter, color) {
-      const labelCanvas = document.createElement("canvas");
-      labelCanvas.width = 128;
-      labelCanvas.height = 128;
-      const context = labelCanvas.getContext("2d");
-      context.clearRect(0, 0, 128, 128);
-      context.font = "bold 88px Arial";
-      context.textAlign = "center";
-      context.textBaseline = "middle";
-      context.fillStyle = "#" + color.toString(16).padStart(6, "0");
-      context.shadowColor = "#000000";
-      context.shadowBlur = 8;
-      context.fillText(letter, 64, 66);
-
-      const texture = track(textures, new THREE.CanvasTexture(labelCanvas));
-      texture.colorSpace = THREE.SRGBColorSpace;
-      const material = track(materials, new THREE.SpriteMaterial({
-        map: texture, transparent: true, depthTest: false
-      }));
-      const sprite = new THREE.Sprite(material);
-      sprite.scale.set(0.55, 0.55, 1);
-      return sprite;
-    }
-
-    axisDefs.forEach(function (axis) {
-      const arrow = new THREE.Mesh(
-        track(geometries, new THREE.ConeGeometry(0.11, 0.28, 20)),
-        track(materials, new THREE.MeshBasicMaterial({ color: axis.color }))
-      );
-      arrow.position.copy(axis.direction).multiplyScalar(axisLength + 0.08);
-      arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.direction);
+      // Arrowhead at the positive end.
+      const coneGeo = new THREE.ConeGeometry(0.11, 0.28, 20);
+      const coneMat = new THREE.MeshBasicMaterial({ color: a.color });
+      geos.push(coneGeo);
+      mats.push(coneMat);
+      const arrow = new THREE.Mesh(coneGeo, coneMat);
+      arrow.position.copy(d).multiplyScalar(L + 0.08);
+      arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
       axes.add(arrow);
 
-      const label = makeAxisLabel(axis.name, axis.color);
-      label.position.copy(axis.direction).multiplyScalar(axisLength + 0.48);
-      axes.add(label);
+      // Letter label drawn on a canvas.
+      const canvas = document.createElement("canvas");
+      canvas.width = 128;
+      canvas.height = 128;
+      const ctx = canvas.getContext("2d");
+      ctx.font = "bold 88px Arial";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#" + a.color.toString(16).padStart(6, "0");
+      ctx.fillText(a.name, 64, 66);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      texs.push(tex);
+      const spriteMat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+      mats.push(spriteMat);
+      const sprite = new THREE.Sprite(spriteMat);
+      sprite.scale.set(0.55, 0.55, 1);
+      sprite.position.copy(d).multiplyScalar(L + 0.48);
+      axes.add(sprite);
     });
 
     // White marker at the origin.
-    const originMarker = new THREE.Mesh(
-      track(geometries, new THREE.SphereGeometry(0.075, 20, 16)),
-      track(materials, new THREE.MeshBasicMaterial({ color: 0xffffff }))
-    );
-    axes.add(originMarker);
+    const originGeo = new THREE.SphereGeometry(0.075, 20, 16);
+    const originMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    geos.push(originGeo);
+    mats.push(originMat);
+    axes.add(new THREE.Mesh(originGeo, originMat));
 
-    // Explicit cleanup, so the GPU memory is released when the axes are removed.
+    // Cleanup, called from scene.js before the group is removed.
     axes.userData.dispose = function () {
-      geometries.forEach(function (geometry) { geometry.dispose(); });
-      materials.forEach(function (material) { material.dispose(); });
-      textures.forEach(function (texture) { texture.dispose(); });
+      geos.forEach(function (g) { g.dispose(); });
+      mats.forEach(function (m) { m.dispose(); });
+      texs.forEach(function (t) { t.dispose(); });
     };
 
     return axes;
   }
 
   window.SimulationAxes = { create: createAxes };
-  })(); 
-  
+})();
