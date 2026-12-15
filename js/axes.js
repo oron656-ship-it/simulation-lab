@@ -98,5 +98,5 @@
   }
 
   window.SimulationAxes = { create: createAxes };
-  })();
+  })(); 
   
