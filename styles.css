@@ -8,101 +8,52 @@
   --button: #1e2833;
   --button-active: #24558a;
 }
-
-* {
-  box-sizing: border-box;
-}
-
-html,
-body {
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  overscroll-behavior: none;
-  position: fixed;
-  inset: 0;
-  touch-action: none;
-  background: var(--bg);
-  color: var(--text);
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; width: 100%; height: 100%;
+  overflow: hidden; overscroll-behavior: none;
+  position: fixed; inset: 0; touch-action: none;
+  background: var(--bg); color: var(--text);
   font-family: system-ui, sans-serif;
-  -webkit-user-select: none;
-  user-select: none;
+  -webkit-user-select: none; user-select: none;
   -webkit-touch-callout: none;
 }
-
-#workspace {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-}
-
+#workspace { position: absolute; inset: 0; overflow: hidden; }
 #workspace canvas {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  z-index: 0;
+  position: absolute; inset: 0; display: block;
+  width: 100%; height: 100%; z-index: 0;
 }
-
 #workspace h1 {
-  position: absolute;
-  top: env(safe-area-inset-top);
-  left: 0;
-  right: 0;
-  margin: 0;
-  padding: 12px 16px;
-  text-align: center;
-  font-size: 1.2rem;
-  z-index: 1;
-  pointer-events: none;
+  position: absolute; top: env(safe-area-inset-top);
+  left: 0; right: 0; margin: 0; padding: 12px 16px;
+  text-align: center; font-size: 1.2rem;
+  z-index: 1; pointer-events: none;
 }
-
 #bottom-nav {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 2;
-  display: flex;
-  justify-content: space-around;
-  align-items: center;
-  gap: 4px;
-  background: var(--panel);
-  border-top: 1px solid var(--border);
+  position: absolute; left: 0; right: 0; bottom: 0;
+  z-index: 5; display: flex; justify-content: space-around;
+  align-items: center; gap: 4px;
+  background: var(--panel); border-top: 1px solid var(--border);
   padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
 }
-
 #bottom-nav button {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  padding: 10px 2px;
-  background: var(--button);
-  color: var(--text);
-
-/* Keep the rotation control above the 3D canvas on iPhone. */
+  flex: 1; min-width: 0; margin: 0; padding: 10px 2px;
+  background: var(--button); color: var(--text);
+  border: 1px solid var(--border); border-radius: 10px;
+  font: inherit; font-size: 0.95rem; touch-action: manipulation;
+}
+#bottom-nav button[aria-pressed="true"] {
+  background: var(--button-active); border-color: #438bd4;
+}
 #rotation-toggle {
-  position: absolute;
-  top: calc(env(safe-area-inset-top) + 64px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 3;
-  min-width: 132px;
-  padding: 10px 16px;
-  border: 1px solid #438bd4;
-  border-radius: 12px;
-  background: rgba(30, 40, 51, 0.96);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.95rem;
-  touch-action: manipulation;
-  pointer-events: auto;
+  display: block !important; visibility: visible !important; opacity: 1 !important;
+  position: absolute; top: calc(env(safe-area-inset-top) + 64px);
+  left: 50%; transform: translateX(-50%); z-index: 6;
+  min-width: 132px; padding: 10px 16px;
+  border: 1px solid #438bd4; border-radius: 12px;
+  background: rgba(30, 40, 51, 0.96); color: var(--text);
+  font: inherit; font-size: 0.95rem;
+  touch-action: manipulation; pointer-events: auto;
 }
-
-#rotation-toggle:focus-visible {
-  outline: 2px solid #8fc5ff;
-  outline-offset: 3px;
-}
+button { -webkit-appearance: none; appearance: none; }
+button:focus-visible { outline: 2px solid #8fc5ff; outline-offset: 3px; }
