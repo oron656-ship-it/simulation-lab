@@ -37,11 +37,12 @@
     scene.add(axes);
 
     const geometry = new THREE.BoxGeometry(1, 1, 1);
-    const materials = [0xff5555, 0x55cc77, 0x5599ff, 0xffcc55, 0xbb77ff, 0x55cccc]
-      .map(function (color) {
-        return new THREE.MeshStandardMaterial({ color, metalness: 0.2, roughness: 0.42 });
-      });
-    const cube = new THREE.Mesh(geometry, materials);
+    const cubeMaterial = new THREE.MeshStandardMaterial({
+      color: 0x3a8eef,
+      metalness: 0.2,
+      roughness: 0.42
+    });
+    const cube = new THREE.Mesh(geometry, cubeMaterial);
     cube.position.y = 0.5;
     scene.add(cube);
 
@@ -178,7 +179,7 @@
         if (rotationButton) rotationButton.removeEventListener("click", onRotationClick);
         if (balanceButton) balanceButton.removeEventListener("click", onBalanceClick);
         geometry.dispose();
-        materials.forEach(function (material) { material.dispose(); });
+        cubeMaterial.dispose();
         axes.userData.dispose();
         renderer.dispose();
         if (canvas.parentNode === workspace) workspace.removeChild(canvas);
