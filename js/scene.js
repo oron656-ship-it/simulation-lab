@@ -162,6 +162,59 @@
     );
 
     axes.add(xBar, yBar, zBar);
+
+    // Positive-direction arrowheads and readable axis labels.
+    const axisDefs = [
+      { name: "X", color: 0xff4d4d, direction: new THREE.Vector3(1, 0, 0) },
+      { name: "Y", color: 0x4dff4d, direction: new THREE.Vector3(0, 1, 0) },
+      { name: "Z", color: 0x4d9dff, direction: new THREE.Vector3(0, 0, 1) }
+    ];
+
+    function makeAxisLabel(letter, color) {
+      const labelCanvas = document.createElement("canvas");
+      labelCanvas.width = 128;
+      labelCanvas.height = 128;
+      const context = labelCanvas.getContext("2d");
+      context.clearRect(0, 0, 128, 128);
+      context.font = "bold 88px Arial";
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.fillStyle = "#" + color.toString(16).padStart(6, "0");
+      context.shadowColor = "#000000";
+      context.shadowBlur = 8;
+      context.fillText(letter, 64, 66);
+      const texture = new THREE.CanvasTexture(labelCanvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: texture, transparent: true, depthTest: false
+      }));
+      sprite.scale.set(0.55, 0.55, 1);
+      return sprite;
+    }
+
+    axisDefs.forEach(function (axis) {
+      const arrow = new THREE.Mesh(
+        new THREE.ConeGeometry(0.11, 0.28, 20),
+        new THREE.MeshBasicMaterial({ color: axis.color })
+      );
+      arrow.position.copy(axis.direction).multiplyScalar(axisLength + 0.08);
+      arrow.quaternion.setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0), axis.direction
+      );
+      axes.add(arrow);
+
+      const label = makeAxisLabel(axis.name, axis.color);
+      label.position.copy(axis.direction).multiplyScalar(axisLength + 0.48);
+      axes.add(label);
+    });
+
+    const originMarker = new THREE.Mesh(
+      new THREE.SphereGeometry(0.075, 20, 16),
+      new THREE.MeshBasicMaterial({ color: 0xffffff })
+    );
+    originMarker.position.set(0, 0, 0);
+    axes.add(originMarker);
+
     scene.add(axes);
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.6));
@@ -199,10 +252,12 @@
       if (balancing) {
         const deltaX = Math.atan2(Math.sin(-cube.rotation.x), Math.cos(-cube.rotation.x));
         const deltaY = Math.atan2(Math.sin(-cube.rotation.y), Math.cos(-cube.rotation.y));
+        const deltaZ = Math.atan2(Math.sin(-cube.rotation.z), Math.cos(-cube.rotation.z));
         cube.rotation.x += deltaX * 0.12;
         cube.rotation.y += deltaY * 0.12;
+        cube.rotation.z += deltaZ * 0.12;
 
-        if (Math.abs(deltaX) < 0.001 && Math.abs(deltaY) < 0.001) {
+        if (Math.abs(deltaX) < 0.001 && Math.abs(deltaY) < 0.001 && Math.abs(deltaZ) < 0.001) {
           cube.rotation.set(0, 0, 0);
           balancing = false;
           if (balanceButton) {
