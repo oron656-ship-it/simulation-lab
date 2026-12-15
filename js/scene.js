@@ -116,6 +116,21 @@
       rotationButton.setAttribute("aria-pressed", String(!rotationEnabled));
     });
 
+    const balanceButton = workspace.querySelector("#balance-toggle");
+    let balancing = false;
+
+    if (balanceButton) {
+      balanceButton.addEventListener("click", function () {
+        rotationEnabled = false;
+        rotationButton.textContent = "הפעל סיבוב";
+        rotationButton.setAttribute("aria-label", "הפעל את סיבוב הקובייה");
+        rotationButton.setAttribute("aria-pressed", "true");
+        balancing = true;
+        balanceButton.disabled = true;
+        balanceButton.textContent = "מאזן...";
+      });
+    }
+
     // Grid on the floor (XZ plane)
     const grid = new THREE.GridHelper(10, 10, 0x3a4a5c, 0x243140);
     scene.add(grid);
@@ -180,6 +195,23 @@
         cube.rotation.x += 0.01;
         cube.rotation.y += 0.01;
       }
+
+      if (balancing) {
+        const deltaX = Math.atan2(Math.sin(-cube.rotation.x), Math.cos(-cube.rotation.x));
+        const deltaY = Math.atan2(Math.sin(-cube.rotation.y), Math.cos(-cube.rotation.y));
+        cube.rotation.x += deltaX * 0.12;
+        cube.rotation.y += deltaY * 0.12;
+
+        if (Math.abs(deltaX) < 0.001 && Math.abs(deltaY) < 0.001) {
+          cube.rotation.set(0, 0, 0);
+          balancing = false;
+          if (balanceButton) {
+            balanceButton.disabled = false;
+            balanceButton.textContent = "איזון הקובייה";
+          }
+        }
+      }
+
       renderer.render(scene, camera);
     }
     animate();
