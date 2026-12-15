@@ -174,6 +174,7 @@
 
     // World axes stay fixed at the global origin (0, 0, 0).
     const worldAxes = createAxisSet(3, 0.22, 0.11);
+    worldAxes.name = "world-axes";
     scene.add(worldAxes);
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.6));
@@ -185,11 +186,13 @@
       new THREE.BoxGeometry(1, 1, 1),
       new THREE.MeshStandardMaterial({ color: 0x3a8eef, roughness: 0.48, metalness: 0.08 })
     );
+    cube.name = "test-cube";
     cube.position.y = 0.5;
     scene.add(cube);
 
     // Object-local axes are attached to the cube and rotate with it.
     const objectAxes = createAxisSet(1.15, 0.16, 0.08);
+    objectAxes.name = "object-axes";
     cube.add(objectAxes);
     objectAxes.position.set(0, 0, 0);
 
