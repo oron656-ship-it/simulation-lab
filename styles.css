@@ -3,7 +3,7 @@
   color-scheme: dark;
   --bg: #0b0f14;
   --text: #e6edf3;
-  --panel: rgba(20, 26, 34, 0.92);
+  --panel: rgba(20, 26, 34, 0.96);
   --border: #2a3440;
   --button: #1e2833;
   --button-active: #24558a;
@@ -65,5 +65,43 @@ html, body {
   touch-action: manipulation; pointer-events: auto;
 }
 #balance-toggle:disabled { opacity: 0.7; }
+#component-library {
+  position: absolute;
+  z-index: 8;
+  top: calc(env(safe-area-inset-top) + 170px);
+  right: 12px;
+  left: 12px;
+  max-height: calc(100% - 250px);
+  overflow-y: auto;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: rgba(14, 20, 28, 0.97);
+  box-shadow: 0 12px 36px rgba(0,0,0,.45);
+  touch-action: pan-y;
+}
+#component-library[hidden] { display: none !important; }
+.component-library-header {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 1.05rem;
+}
+.component-library-header button {
+  width: 36px; height: 36px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--button); color: var(--text);
+  font: inherit; touch-action: manipulation;
+}
+.component-library-hint { margin: 8px 0 12px; color: #aab8c6; font-size: .88rem; }
+.component-library-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.component-card {
+  display: flex; align-items: center; gap: 10px; min-width: 0;
+  padding: 12px 9px; text-align: right; color: var(--text);
+  border: 1px solid var(--border); border-radius: 12px;
+  background: #17212c; font: inherit; touch-action: manipulation;
+}
+.component-card:active { background: #20364a; border-color: #438bd4; }
+.component-card-icon { width: 34px; flex: 0 0 34px; text-align: center; font-size: 1.55rem; color: #70baff; }
+.component-card span:last-child { display: flex; flex-direction: column; gap: 3px; }
+.component-card small { color: #9eacba; font-size: .75rem; }
+#component-library-status { margin: 12px 0 0; color: #9fcfff; font-size: .82rem; }
 button { -webkit-appearance: none; appearance: none; }
 button:focus-visible { outline: 2px solid #8fc5ff; outline-offset: 3px; }
