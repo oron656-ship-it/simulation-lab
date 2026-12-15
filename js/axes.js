@@ -75,4 +75,27 @@
       arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.direction);
       axes.add(arrow);
 
-      const label = makeAxisLabel(
+      const label = makeAxisLabel(axis.name, axis.color);
+      label.position.copy(axis.direction).multiplyScalar(axisLength + 0.48);
+      axes.add(label);
+    });
+
+    // White marker at the origin.
+    const originMarker = new THREE.Mesh(
+      track(geometries, new THREE.SphereGeometry(0.075, 20, 16)),
+      track(materials, new THREE.MeshBasicMaterial({ color: 0xffffff }))
+    );
+    axes.add(originMarker);
+
+    // Explicit cleanup, so the GPU memory is released when the axes are removed.
+    axes.userData.dispose = function () {
+      geometries.forEach(function (geometry) { geometry.dispose(); });
+      materials.forEach(function (material) { material.dispose(); });
+      textures.forEach(function (texture) { texture.dispose(); });
+    };
+
+    return axes;
+  }
+
+  window.SimulationAxes = { create: createAxes };
+})();
