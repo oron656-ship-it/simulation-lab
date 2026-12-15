@@ -13,8 +13,13 @@
       window.SimulationUI.initialize();
     }
 
+    let sceneApi = null;
     if (window.SimulationScene) {
-      window.SimulationScene.create(workspace);
+      sceneApi = window.SimulationScene.create(workspace);
+    }
+
+    if (sceneApi && window.SimulationComponents) {
+      window.SimulationComponents.initialize(sceneApi);
     }
   }
 
