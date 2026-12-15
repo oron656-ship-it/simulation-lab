@@ -2,6 +2,58 @@
 (function () {
   "use strict";
 
+  function createAxisLabel(letter, color) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 128;
+    canvas.height = 128;
+    const context = canvas.getContext("2d");
+    context.clearRect(0, 0, 128, 128);
+    context.font = "bold 76px system-ui, sans-serif";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillStyle = color;
+    context.shadowColor = "#000000";
+    context.shadowBlur = 8;
+    context.fillText(letter, 64, 66);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.minFilter = THREE.LinearFilter;
+    const material = new THREE.SpriteMaterial({
+      map: texture,
+      transparent: true,
+      depthTest: false
+    });
+    const sprite = new THREE.Sprite(material);
+    sprite.scale.set(0.34, 0.34, 1);
+    return sprite;
+  }
+
+  function createAxisSet(length, headLength, headWidth) {
+    const group = new THREE.Group();
+    const definitions = [
+      { letter: "X", color: 0xff4545, direction: new THREE.Vector3(1, 0, 0) },
+      { letter: "Y", color: 0x48df78, direction: new THREE.Vector3(0, 1, 0) },
+      { letter: "Z", color: 0x489cff, direction: new THREE.Vector3(0, 0, 1) }
+    ];
+
+    definitions.forEach(function (axis) {
+      const arrow = new THREE.ArrowHelper(
+        axis.direction,
+        new THREE.Vector3(0, 0, 0),
+        length,
+        axis.color,
+        headLength,
+        headWidth
+      );
+      group.add(arrow);
+
+      const label = createAxisLabel(axis.letter, "#" + axis.color.toString(16).padStart(6, "0"));
+      label.position.copy(axis.direction).multiplyScalar(length + 0.22);
+      group.add(label);
+    });
+    return group;
+  }
+
   function createScene(workspace) {
     if (!window.THREE) {
       console.error("Three.js לא נטען. בדוק את חיבור האינטרנט.");
@@ -24,7 +76,7 @@
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     workspace.prepend(canvas);
 
-    // ---- Camera orbit and pinch zoom for iPhone ----
+    // Camera orbit and pinch zoom for iPhone.
     const orbitTarget = new THREE.Vector3(0, 0, 0);
     let cameraRadius = camera.position.distanceTo(orbitTarget);
     let cameraTheta = Math.atan2(camera.position.x, camera.position.z);
@@ -116,53 +168,45 @@
       rotationButton.setAttribute("aria-pressed", String(!rotationEnabled));
     });
 
-    // Grid on the floor (XZ plane)
-    const grid = new THREE.GridHelper(10, 10, 0x3a4a5c, 0x243140);
+    // Ground grid lies on the XZ plane at world Y=0.
+    const grid = new THREE.GridHelper(10, 10, 0x52677d, 0x293746);
     scene.add(grid);
 
-    // XYZ axes as thin solid bars (red = X, green = Y, blue = Z)
-    const axes = new THREE.Group();
-    const axisLength = 3;
-    const axisThickness = 0.03;
-    const axisMaterials = [
-      new THREE.MeshBasicMaterial({ color: 0xff4d4d }),
-      new THREE.MeshBasicMaterial({ color: 0x4dff4d }),
-      new THREE.MeshBasicMaterial({ color: 0x4d9dff })
-    ];
-
-    const xBar = new THREE.Mesh(
-      new THREE.BoxGeometry(axisLength, axisThickness, axisThickness),
-      axisMaterials[0]
-    );
-    xBar.position.x = axisLength / 2;
-
-    const yBar = new THREE.Mesh(
-      new THREE.BoxGeometry(axisThickness, axisLength, axisThickness),
-      axisMaterials[1]
-    );
-    yBar.position.y = axisLength / 2;
-
-    const zBar = new THREE.Mesh(
-      new THREE.BoxGeometry(axisThickness, axisThickness, axisLength),
-      axisMaterials[2]
-    );
-    zBar.position.z = axisLength / 2;
-
-    axes.add(xBar, yBar, zBar);
-    scene.add(axes);
+    // World axes stay fixed at the global origin (0, 0, 0).
+    const worldAxes = createAxisSet(2.6, 0.22, 0.11);
+    scene.add(worldAxes);
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.6));
-
     const light = new THREE.DirectionalLight(0xffffff, 0.8);
     light.position.set(3, 4, 5);
     scene.add(light);
 
     const cube = new THREE.Mesh(
       new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshStandardMaterial({ color: 0x3a8eef })
+      new THREE.MeshStandardMaterial({ color: 0x3a8eef, roughness: 0.48, metalness: 0.08 })
     );
     cube.position.y = 0.5;
     scene.add(cube);
+
+    // Object-local axes are attached to the cube and rotate with it.
+    const objectAxes = createAxisSet(1.15, 0.16, 0.08);
+    cube.add(objectAxes);
+    objectAxes.position.set(0, 0, 0);
+
+    const worldToggle = workspace.querySelector("#world-axes-toggle");
+    const objectToggle = workspace.querySelector("#object-axes-toggle");
+
+    function connectVisibilityToggle(button, target, visibleText, hiddenText) {
+      if (!button) return;
+      button.addEventListener("click", function () {
+        target.visible = !target.visible;
+        button.textContent = target.visible ? visibleText : hiddenText;
+        button.setAttribute("aria-pressed", String(target.visible));
+      });
+      button.setAttribute("aria-pressed", "true");
+    }
+    connectVisibilityToggle(worldToggle, worldAxes, "צירי עולם: מוצגים", "צירי עולם: מוסתרים");
+    connectVisibilityToggle(objectToggle, objectAxes, "צירי אובייקט: מוצגים", "צירי אובייקט: מוסתרים");
 
     function resize() {
       const width = Math.max(workspace.clientWidth, 1);
@@ -201,16 +245,21 @@
         canvas.removeEventListener("wheel", onWheel);
         grid.geometry.dispose();
         grid.material.dispose();
-        axes.traverse(function (child) {
-          if (child.geometry) child.geometry.dispose();
-        });
-        axisMaterials.forEach(function (material) {
-          material.dispose();
+        [worldAxes, objectAxes].forEach(function (axesGroup) {
+          axesGroup.traverse(function (child) {
+            if (child.geometry) child.geometry.dispose();
+            if (child.material) {
+              const materials = Array.isArray(child.material) ? child.material : [child.material];
+              materials.forEach(function (material) {
+                if (material.map) material.map.dispose();
+                material.dispose();
+              });
+            }
+          });
         });
         cube.geometry.dispose();
         cube.material.dispose();
         renderer.dispose();
-
       }
     };
   }
