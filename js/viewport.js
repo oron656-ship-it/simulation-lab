@@ -13,12 +13,21 @@
 
   root.classList.add("safari-browser-mode");
 
-  function updateVisibleViewport() {
-    const height = viewport ? viewport.height : window.innerHeight;
-    const top = viewport ? viewport.offsetTop : 0;
+  let previousHeight = 0;
+  let previousTop = -1;
 
-    root.style.setProperty("--safari-visible-height", Math.max(1, height) + "px");
-    root.style.setProperty("--safari-visible-top", Math.max(0, top) + "px");
+  function updateVisibleViewport() {
+    const height = Math.max(1, viewport ? viewport.height : window.innerHeight);
+    const top = Math.max(0, viewport ? viewport.offsetTop : 0);
+
+    root.style.setProperty("--safari-visible-height", height + "px");
+    root.style.setProperty("--safari-visible-top", top + "px");
+
+    if (height !== previousHeight || top !== previousTop) {
+      previousHeight = height;
+      previousTop = top;
+      window.dispatchEvent(new Event("resize"));
+    }
   }
 
   updateVisibleViewport();
