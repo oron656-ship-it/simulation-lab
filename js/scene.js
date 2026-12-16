@@ -118,6 +118,8 @@
     }
 
     function onPointerMove(event) {
+      if (window.__simulationComponentDragging) return;
+      if (window.SimulationComponents && window.SimulationComponents.isDragging && window.SimulationComponents.isDragging()) return;
       if (!pointers.has(event.pointerId)) return;
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 
