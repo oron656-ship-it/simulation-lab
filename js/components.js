@@ -52,6 +52,15 @@
       group.userData.dimensions = { length: 1.55, width: 0.84, height: 0.9, unit: "m" };
     }
 
+    // Move each component geometry so its lowest point is at local Y=0.
+    // This makes the component origin represent its contact with the floor.
+    group.updateMatrixWorld(true);
+    const localBounds = new THREE.Box3().setFromObject(group);
+    const floorOffset = Number.isFinite(localBounds.min.y) ? localBounds.min.y : 0;
+    if (Math.abs(floorOffset) > 0.000001) {
+      group.children.forEach(function (child) { child.position.y -= floorOffset; });
+      group.updateMatrixWorld(true);
+    }
 
     // Fluid connection points are local-space positions in meters.
     const snapPoints = {
@@ -60,7 +69,9 @@
       valve: [{ x: -0.4, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 0.4, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }],
       pump: [{ x: -1.05, y: 0.35, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 0.82, y: 0.35, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }]
     };
-    group.userData.snapPoints = snapPoints[type] || [];
+    group.userData.snapPoints = (snapPoints[type] || []).map(function (point) {
+      return Object.assign({}, point, { y: point.y - floorOffset });
+    });
 
     group.userData.displayName = CATALOG.find(function (item) { return item.id === type; }).name;
     group.traverse(function (child) {
@@ -219,8 +230,8 @@
       if (!object) return;
       object.updateMatrixWorld(true);
       const bounds = new THREE.Box3().setFromObject(object);
-      if (Number.isFinite(bounds.min.y) && bounds.min.y < 0.01) {
-        object.position.y += 0.01 - bounds.min.y;
+      if (Number.isFinite(bounds.min.y) && bounds.min.y < 0) {
+        object.position.y -= bounds.min.y;
         object.updateMatrixWorld(true);
       }
     }
