@@ -400,6 +400,7 @@
       });
       if (!best) return false;
       selected.position.add(best.delta);
+      enforceFloorClearance(selected);
       return true;
     }
 
@@ -487,6 +488,7 @@
       const completedMode = dragState.mode;
       dragState = null;
       const snapMessage = completedMode === "freeMove" || completedMode === "move" ? finalizeSnapping() : "שינוי הגודל הסתיים.";
+      enforceFloorClearance(selected);
       window.__simulationComponentDragging = false;
       manualStatus.textContent = snapMessage;
       updateProperties();
