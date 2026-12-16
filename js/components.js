@@ -95,7 +95,8 @@
       '<label>Y <input data-position="y" type="number" step="0.1"></label>' +
       '<label>Z <input data-position="z" type="number" step="0.1"></label>' +
       '<label>סיבוב Y° <input data-rotation="y" type="number" step="5"></label>' +
-      '</div><p id="object-properties-hint">בחר רכיב בסצנה כדי לערוך את מיקומו.</p>';
+      '</div><p id="object-properties-hint">בחר רכיב בסצנה כדי לערוך את מיקומו.</p>' +
+      '<button type="button" id="delete-selected-component">מחק רכיב</button>';
     workspace.appendChild(properties);
 
     const navButtons = Array.from(document.querySelectorAll("#bottom-nav button"));
@@ -105,6 +106,7 @@
     const status = panel.querySelector("#component-library-status");
     const nameLabel = properties.querySelector("#selected-object-name");
     const hint = properties.querySelector("#object-properties-hint");
+    const deleteButton = properties.querySelector("#delete-selected-component");
     let count = 0;
     let selected = null;
     let selectionBox = null;
@@ -127,6 +129,30 @@
         .map(function (key) { return key + ": " + dims[key] + " " + (dims.unit || ""); }).join(" · ");
       hint.textContent = detail ? "מידות התחלתיות: " + detail : "ניתן לשנות מיקום וסיבוב.";
     }
+    function disposeComponent(object) {
+      object.traverse(function (node) {
+        if (!node.isMesh) return;
+        if (node.geometry) node.geometry.dispose();
+        if (Array.isArray(node.material)) {
+          node.material.forEach(function (material) { material.dispose(); });
+        } else if (node.material) {
+          node.material.dispose();
+        }
+      });
+    }
+
+    function deleteSelectedComponent() {
+      if (!selected || !selected.userData.componentId) return;
+      const object = selected;
+      selectObject(null);
+      sceneApi.scene.remove(object);
+      disposeComponent(object);
+      status.textContent = (object.userData.displayName || "הרכיב") + " נמחק מהסצנה.";
+      showLibrary(true);
+    }
+
+    deleteButton.addEventListener("click", deleteSelectedComponent);
+
     function selectObject(object) {
       if (selectionBox) {
         sceneApi.scene.remove(selectionBox);
