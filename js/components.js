@@ -111,6 +111,141 @@
     let selected = null;
     let selectionBox = null;
     let pointerStart = null;
+    let dragState = null;
+    let gizmo = null;
+    const gizmoHandles = [];
+    const axisColors = { x: 0xff5555, y: 0x55dd88, z: 0x5599ff };
+
+    function disposeGizmo() {
+      if (!gizmo) return;
+      sceneApi.scene.remove(gizmo);
+      gizmo.traverse(function (node) {
+        if (node.geometry) node.geometry.dispose();
+        if (node.material) {
+          if (Array.isArray(node.material)) node.material.forEach(function (m) { m.dispose(); });
+          else node.material.dispose();
+        }
+      });
+      gizmo = null;
+      gizmoHandles.length = 0;
+    }
+    function updateGizmo() {
+      if (!gizmo || !selected) return;
+      const box = new THREE.Box3().setFromObject(selected);
+      const size = box.getSize(new THREE.Vector3());
+      const reach = Math.max(size.x, size.y, size.z) * 0.5 + 0.35;
+      gizmo.position.copy(selected.position);
+      gizmo.scale.setScalar(Math.max(0.7, Math.min(2.5, reach / 1.48)));
+    }
+    function buildGizmo() {
+      disposeGizmo();
+      if (!selected) return;
+      gizmo = new THREE.Group();
+      ["x", "y", "z"].forEach(function (axis) {
+        const direction = new THREE.Vector3(axis === "x" ? 1 : 0, axis === "y" ? 1 : 0, axis === "z" ? 1 : 0);
+        const color = axisColors[axis];
+        const line = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1, 8), new THREE.MeshBasicMaterial({ color: color, depthTest: false }));
+        line.position.copy(direction).multiplyScalar(0.52);
+        line.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
+        line.renderOrder = 20;
+        gizmo.add(line);
+        const move = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), new THREE.MeshBasicMaterial({ color: color, depthTest: false }));
+        move.position.copy(direction).multiplyScalar(1.12);
+        move.renderOrder = 21;
+        move.userData = { transformHandle: true, mode: "move", axis: axis };
+        gizmo.add(move);
+        gizmoHandles.push(move);
+        const scale = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshBasicMaterial({ color: color, depthTest: false }));
+        scale.position.copy(direction).multiplyScalar(1.48);
+        scale.renderOrder = 21;
+        scale.userData = { transformHandle: true, mode: "scale", axis: axis };
+        gizmo.add(scale);
+        gizmoHandles.push(scale);
+      });
+      sceneApi.scene.add(gizmo);
+      updateGizmo();
+    }
+    function updateDimensionReadout() {
+      if (!selected || !selected.userData.baseDimensions) return;
+      const base = selected.userData.baseDimensions;
+      updateDimensionReadout();
+      const dims = selected.userData.dimensions || {};
+      const scale = selected.scale;
+      Object.keys(base).forEach(function (key) {
+        if (key === "unit") return;
+        let factor = 1;
+        if (key === "height") factor = scale.y;
+        else if (key === "width") factor = scale.z;
+        else if (key === "diameter" || key === "nominalDiameter") factor = Math.max(scale.y, scale.z);
+        else if (key === "length") factor = scale.x;
+        dims[key] = Number((base[key] * factor).toFixed(3));
+      });
+      selected.userData.dimensions = dims;
+    }
+    function makeRay(event) {
+      const rect = canvas.getBoundingClientRect();
+      const point = new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1);
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(point, sceneApi.camera);
+      return ray;
+    }
+    function projectedAxis(axis) {
+      const start = selected.position.clone().project(sceneApi.camera);
+      const end = selected.position.clone().add(axis).project(sceneApi.camera);
+      const rect = canvas.getBoundingClientRect();
+      const dx = (end.x - start.x) * rect.width / 2;
+      const dy = -(end.y - start.y) * rect.height / 2;
+      const length = Math.hypot(dx, dy) || 1;
+      return { x: dx / length, y: dy / length };
+    }
+    function onTransformDown(event) {
+      if (!selected || !gizmo) return;
+      const hit = makeRay(event).intersectObjects(gizmoHandles, false)[0];
+      if (!hit) return;
+      const data = hit.object.userData;
+      const axisVector = new THREE.Vector3(data.axis === "x" ? 1 : 0, data.axis === "y" ? 1 : 0, data.axis === "z" ? 1 : 0);
+      dragState = {
+        pointerId: event.pointerId, mode: data.mode, axis: data.axis,
+        startX: event.clientX, startY: event.clientY,
+        startValue: data.mode === "move" ? selected.position[data.axis] : selected.scale[data.axis],
+        screenAxis: projectedAxis(axisVector)
+      };
+      window.__simulationComponentDragging = true;
+      pointerStart = null;
+      try { canvas.setPointerCapture(event.pointerId); } catch (error) {}
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    function onTransformMove(event) {
+      if (!dragState || dragState.pointerId !== event.pointerId || !selected) return;
+      const rect = canvas.getBoundingClientRect();
+      const pixels = (event.clientX - dragState.startX) * dragState.screenAxis.x +
+        (event.clientY - dragState.startY) * dragState.screenAxis.y;
+      const distance = sceneApi.camera.position.distanceTo(selected.position);
+      const worldPerPixel = (2 * Math.tan(THREE.MathUtils.degToRad(sceneApi.camera.fov / 2)) * distance) / Math.max(1, rect.height);
+      if (dragState.mode === "move") {
+        selected.position[dragState.axis] = THREE.MathUtils.clamp(dragState.startValue + pixels * worldPerPixel, -50, 50);
+      } else {
+        selected.scale[dragState.axis] = THREE.MathUtils.clamp(dragState.startValue + pixels * worldPerPixel, 0.08, 20);
+        updateDimensionReadout();
+      }
+      updateProperties();
+      if (selectionBox) selectionBox.update();
+      updateGizmo();
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    function onTransformUp(event) {
+      if (!dragState || dragState.pointerId !== event.pointerId) return;
+      dragState = null;
+      window.__simulationComponentDragging = false;
+      updateProperties();
+    }
+    canvas.addEventListener("pointerdown", onTransformDown, true);
+    canvas.addEventListener("pointermove", onTransformMove, true);
+    canvas.addEventListener("pointerup", onTransformUp, true);
+    canvas.addEventListener("pointercancel", onTransformUp, true);
 
     function showLibrary(show) {
       panel.hidden = !show;
@@ -160,11 +295,14 @@
         selectionBox.material.dispose();
         selectionBox = null;
       }
+      disposeGizmo();
       selected = object || null;
       if (!selected) {
         showProperties(false);
         return;
       }
+      selected.userData.baseDimensions = Object.assign({}, selected.userData.baseDimensions || selected.userData.dimensions || {});
+      buildGizmo();
       selectionBox = new THREE.BoxHelper(selected, 0x75c5ff);
       selectionBox.material.depthTest = false;
       selectionBox.material.transparent = true;
@@ -198,7 +336,7 @@
       if (!pointerStart) return;
       const moved = Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y);
       pointerStart = null;
-      if (moved > 7) return;
+      if (moved > 7 || dragState) return;
       const rect = canvas.getBoundingClientRect();
       const pointer = new THREE.Vector2(
         ((event.clientX - rect.left) / rect.width) * 2 - 1,
@@ -224,6 +362,7 @@
         if (!Number.isFinite(value)) return updateProperties();
         selected.position[axis] = Math.max(-50, Math.min(50, value));
         if (selectionBox) selectionBox.update();
+        updateGizmo();
       });
     });
     properties.querySelector('[data-rotation="y"]').addEventListener("change", function (event) {
@@ -232,11 +371,13 @@
       if (!Number.isFinite(value)) return updateProperties();
       selected.rotation.y = THREE.MathUtils.degToRad(value % 360);
       if (selectionBox) selectionBox.update();
+      updateGizmo();
     });
 
     const originalRender = sceneApi.renderer.render.bind(sceneApi.renderer);
     sceneApi.renderer.render = function (scene, camera) {
       if (selectionBox) selectionBox.update();
+      if (gizmo) updateGizmo();
       return originalRender(scene, camera);
     };
   }
