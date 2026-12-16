@@ -143,3 +143,12 @@
     max-height: min(58vh, 310px) !important;
   }
 }
+
+/* Prevent iOS Safari from auto-zooming when component fields receive focus. */
+#object-properties input,
+#object-properties input[type="number"],
+#object-properties #component-dimensions input {
+  font-size: 16px !important;
+  line-height: 1.25;
+  -webkit-text-size-adjust: 100%;
+}
