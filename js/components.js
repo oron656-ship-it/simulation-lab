@@ -95,7 +95,16 @@
       '<label>מיקום Y <input data-position="y" type="number" step="0.1"></label>' +
       '<label>מיקום Z <input data-position="z" type="number" step="0.1"></label>' +
       '<label>סיבוב Y° <input data-rotation="y" type="number" step="5"></label>' +
-      '</div><strong class="properties-section-title">מידות הרכיב</strong><div id="component-dimensions" class="transform-grid"></div>' +
+      '</div><strong class="properties-section-title">עריכה ידנית בתלת־ממד</strong>' +
+      '<div class="manual-transform-modes">' +
+      '<button type="button" data-manual-mode="move" aria-pressed="true">↔ הזזה ידנית</button>' +
+      '<button type="button" data-manual-mode="scale" aria-pressed="false">⤢ שינוי גודל ידני</button>' +
+      '</div><div class="manual-axis-picker" aria-label="בחירת ציר">' +
+      '<button type="button" data-manual-axis="x" aria-pressed="true">X</button>' +
+      '<button type="button" data-manual-axis="y" aria-pressed="true">Y</button>' +
+      '<button type="button" data-manual-axis="z" aria-pressed="true">Z</button>' +
+      '</div><p id="manual-transform-status">גרור את הידית הצבעונית המתאימה על הרכיב.</p>' +
+      '<strong class="properties-section-title">מידות הרכיב</strong><div id="component-dimensions" class="transform-grid"></div>' +
       '<p id="object-properties-hint">בחר רכיב בסצנה כדי לערוך את מיקומו ואת מידותיו.</p>' +
       '<button type="button" id="delete-selected-component">מחק רכיב</button>';
     workspace.appendChild(properties);
@@ -108,11 +117,37 @@
     const nameLabel = properties.querySelector("#selected-object-name");
     const hint = properties.querySelector("#object-properties-hint");
     const deleteButton = properties.querySelector("#delete-selected-component");
+    properties.querySelectorAll("[data-manual-mode]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        manualMode = button.getAttribute("data-manual-mode");
+        properties.querySelectorAll("[data-manual-mode]").forEach(function (item) {
+          item.setAttribute("aria-pressed", String(item === button));
+        });
+        manualStatus.textContent = manualMode === "move" ?
+          "מצב הזזה: גרור כדור צבעוני לאורך הציר הרצוי." :
+          "מצב שינוי גודל: גרור קובייה צבעונית בקצה הציר.";
+      });
+    });
+    properties.querySelectorAll("[data-manual-axis]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        const axis = button.getAttribute("data-manual-axis");
+        if (activeAxes.has(axis)) activeAxes.delete(axis);
+        else activeAxes.add(axis);
+        button.setAttribute("aria-pressed", String(activeAxes.has(axis)));
+        manualStatus.textContent = activeAxes.size ?
+          "צירים פעילים: " + Array.from(activeAxes).map(function (a) { return a.toUpperCase(); }).join(", ") :
+          "לא נבחר ציר. בחר לפחות ציר אחד.";
+      });
+    });
+
     let count = 0;
     let selected = null;
     let selectionBox = null;
     let pointerStart = null;
     let dragState = null;
+    let manualMode = "move";
+    const activeAxes = new Set(["x", "y", "z"]);
+    const manualStatus = properties.querySelector("#manual-transform-status");
     let gizmo = null;
     const gizmoHandles = [];
     const axisColors = { x: 0xff5555, y: 0x55dd88, z: 0x5599ff };
@@ -201,7 +236,11 @@
     }
     function onTransformDown(event) {
       if (!selected || !gizmo) return;
-      const hit = makeRay(event).intersectObjects(gizmoHandles, false)[0];
+      const hits = makeRay(event).intersectObjects(gizmoHandles, false);
+      const hit = hits.find(function (item) {
+        return item.object.userData.mode === manualMode &&
+          activeAxes.has(item.object.userData.axis);
+      });
       if (!hit) return;
       const data = hit.object.userData;
       const axisVector = new THREE.Vector3(data.axis === "x" ? 1 : 0, data.axis === "y" ? 1 : 0, data.axis === "z" ? 1 : 0);
@@ -240,6 +279,9 @@
       if (!dragState || dragState.pointerId !== event.pointerId) return;
       dragState = null;
       window.__simulationComponentDragging = false;
+      manualStatus.textContent = manualMode === "move" ?
+        "ההזזה הסתיימה. אפשר לגרור ידית אחרת." :
+        "שינוי הגודל הסתיים. אפשר לגרור ידית אחרת.";
       updateProperties();
     }
     canvas.addEventListener("pointerdown", onTransformDown, true);
