@@ -75,3 +75,27 @@
 #workspace #component-library[hidden] { display: none !important; }
 #workspace #component-library button { pointer-events: auto !important; touch-action: manipulation; }
 #manual-control-dock { z-index: 30; }
+
+
+/* Keep action buttons visually neutral after taps on iPhone Safari. */
+#rotation-toggle,
+#balance-toggle,
+#rotation-toggle:focus,
+#balance-toggle:focus,
+#rotation-toggle:active,
+#balance-toggle:active {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  background: rgba(30, 40, 51, 0.96) !important;
+  color: #e6edf3 !important;
+  border: 1px solid #438bd4 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  -webkit-tap-highlight-color: transparent;
+}
+#rotation-toggle[aria-pressed="true"],
+#balance-toggle[aria-pressed="true"] {
+  background: rgba(30, 40, 51, 0.96) !important;
+  color: #e6edf3 !important;
+  border-color: #438bd4 !important;
+}
