@@ -173,12 +173,12 @@
         '<div class="manual-dock-right">' +
           '<div class="manual-control-group"><strong>סיבוב</strong><div class="manual-button-row"><button type="button" data-rotate="-15">↶</button><button type="button" data-rotate="15">↷</button></div></div>' +
           '<div class="manual-control-group"><strong>גובה (Y)</strong><div class="manual-button-row"><button type="button" data-height="1">▲</button><output id="manual-height-value">0.00</output><button type="button" data-height="-1">▼</button></div></div>' +
-          '<div class="manual-control-group"><strong>דיוק תנועה</strong><div class="manual-button-row manual-precision"><button type="button" data-step="0.01">1 ס"מ</button><button type="button" data-step="0.05" aria-pressed="true">5 ס"מ</button><button type="button" data-step="0.1">10 ס"מ</button></div></div>' +
+          '<div class="manual-control-group"><strong>דיוק תנועה</strong><div class="manual-button-row manual-precision"><button type="button" data-step="0.001">1 מ"מ</button><button type="button" data-step="0.005" aria-pressed="true">5 מ"מ</button><button type="button" data-step="0.01">10 מ"מ</button></div></div>' +
           '<p id="manual-dock-status" role="status">בחר רכיב כדי להתחיל לערוך.</p>' +
         '</div>' +
       '</div>';
     workspace.appendChild(controlDock);
-    let manualStep = 0.05;
+    let manualStep = 0.005;
     const selectedName = controlDock.querySelector("#manual-selected-name");
     const heightValue = controlDock.querySelector("#manual-height-value");
     const scaleRange = controlDock.querySelector("#manual-scale-range");
@@ -343,8 +343,7 @@
       if (!selected || !gizmo) return;
       const hits = makeRay(event).intersectObjects(gizmoHandles, false);
       const hit = hits.find(function (item) {
-        return item.object.userData.mode === manualMode &&
-          activeAxes.has(item.object.userData.axis);
+        return activeAxes.has(item.object.userData.axis);
       });
       if (!hit) return;
       const data = hit.object.userData;
@@ -377,6 +376,7 @@
       updateProperties();
       if (selectionBox) selectionBox.update();
       updateGizmo();
+      refreshManualDock();
       event.preventDefault();
       event.stopPropagation();
     }
