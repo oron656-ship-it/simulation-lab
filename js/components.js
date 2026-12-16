@@ -173,12 +173,12 @@
         '<div class="manual-dock-right">' +
           '<div class="manual-control-group"><strong>סיבוב</strong><div class="manual-button-row"><button type="button" data-rotate="-15">↶</button><button type="button" data-rotate="15">↷</button></div></div>' +
           '<div class="manual-control-group"><strong>גובה (Y)</strong><div class="manual-button-row"><button type="button" data-height="1">▲</button><output id="manual-height-value">0.00</output><button type="button" data-height="-1">▼</button></div></div>' +
-          '<div class="manual-control-group"><strong>דיוק תנועה</strong><div class="manual-button-row manual-precision"><button type="button" data-step="0.001">1 מ"מ</button><button type="button" data-step="0.005" aria-pressed="true">5 מ"מ</button><button type="button" data-step="0.01">10 מ"מ</button></div></div>' +
+          '<div class="manual-control-group"><strong>דיוק תנועה</strong><div class="manual-button-row manual-precision"><button type="button" data-step="0.01">1 ס"מ</button><button type="button" data-step="0.05" aria-pressed="true">5 ס"מ</button><button type="button" data-step="0.1">10 ס"מ</button></div></div>' +
           '<p id="manual-dock-status" role="status">בחר רכיב כדי להתחיל לערוך.</p>' +
         '</div>' +
       '</div>';
     workspace.appendChild(controlDock);
-    let manualStep = 0.005;
+    let manualStep = 0.05;
     const selectedName = controlDock.querySelector("#manual-selected-name");
     const heightValue = controlDock.querySelector("#manual-height-value");
     const scaleRange = controlDock.querySelector("#manual-scale-range");
@@ -340,20 +340,40 @@
       return { x: dx / length, y: dy / length };
     }
     function onTransformDown(event) {
-      if (!selected || !gizmo) return;
-      const hits = makeRay(event).intersectObjects(gizmoHandles, false);
-      const hit = hits.find(function (item) {
-        return activeAxes.has(item.object.userData.axis);
-      });
-      if (!hit) return;
-      const data = hit.object.userData;
-      const axisVector = new THREE.Vector3(data.axis === "x" ? 1 : 0, data.axis === "y" ? 1 : 0, data.axis === "z" ? 1 : 0);
-      dragState = {
-        pointerId: event.pointerId, mode: data.mode, axis: data.axis,
-        startX: event.clientX, startY: event.clientY,
-        startValue: data.mode === "move" ? selected.position[data.axis] : selected.scale[data.axis],
-        screenAxis: projectedAxis(axisVector)
-      };
+      if (event.button !== undefined && event.button !== 0) return;
+      const ray = makeRay(event);
+      if (selected && gizmo) {
+        const handleHit = ray.intersectObjects(gizmoHandles, false).find(function (item) {
+          return activeAxes.has(item.object.userData.axis);
+        });
+        if (handleHit) {
+          const data = handleHit.object.userData;
+          const axisVector = new THREE.Vector3(data.axis === "x" ? 1 : 0, data.axis === "y" ? 1 : 0, data.axis === "z" ? 1 : 0);
+          dragState = {
+            pointerId: event.pointerId, mode: data.mode, axis: data.axis,
+            startX: event.clientX, startY: event.clientY,
+            startValue: data.mode === "move" ? selected.position[data.axis] : selected.scale[data.axis],
+            screenAxis: projectedAxis(axisVector)
+          };
+        }
+      }
+      // Dragging the selected component body moves it freely across the X/Z work plane.
+      if (!dragState && selected && manualMode === "move") {
+        const targets = [];
+        selected.traverse(function (node) { if (node.isMesh) targets.push(node); });
+        const bodyHit = ray.intersectObjects(targets, false)[0];
+        if (bodyHit) {
+          const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -selected.position.y);
+          const point = new THREE.Vector3();
+          if (ray.ray.intersectPlane(plane, point)) {
+            dragState = {
+              pointerId: event.pointerId, mode: "freeMove", plane: plane,
+              offset: selected.position.clone().sub(point)
+            };
+          }
+        }
+      }
+      if (!dragState) return;
       window.__simulationComponentDragging = true;
       pointerStart = null;
       try { canvas.setPointerCapture(event.pointerId); } catch (error) {}
@@ -362,16 +382,24 @@
     }
     function onTransformMove(event) {
       if (!dragState || dragState.pointerId !== event.pointerId || !selected) return;
-      const rect = canvas.getBoundingClientRect();
-      const pixels = (event.clientX - dragState.startX) * dragState.screenAxis.x +
-        (event.clientY - dragState.startY) * dragState.screenAxis.y;
-      const distance = sceneApi.camera.position.distanceTo(selected.position);
-      const worldPerPixel = (2 * Math.tan(THREE.MathUtils.degToRad(sceneApi.camera.fov / 2)) * distance) / Math.max(1, rect.height);
-      if (dragState.mode === "move") {
-        selected.position[dragState.axis] = THREE.MathUtils.clamp(dragState.startValue + pixels * worldPerPixel, -50, 50);
+      if (dragState.mode === "freeMove") {
+        const point = new THREE.Vector3();
+        if (makeRay(event).ray.intersectPlane(dragState.plane, point)) {
+          selected.position.x = THREE.MathUtils.clamp(point.x + dragState.offset.x, -50, 50);
+          selected.position.z = THREE.MathUtils.clamp(point.z + dragState.offset.z, -50, 50);
+        }
       } else {
-        selected.scale[dragState.axis] = THREE.MathUtils.clamp(dragState.startValue + pixels * worldPerPixel, 0.08, 20);
-        updateDimensionReadout();
+        const rect = canvas.getBoundingClientRect();
+        const pixels = (event.clientX - dragState.startX) * dragState.screenAxis.x +
+          (event.clientY - dragState.startY) * dragState.screenAxis.y;
+        const distance = sceneApi.camera.position.distanceTo(selected.position);
+        const worldPerPixel = (2 * Math.tan(THREE.MathUtils.degToRad(sceneApi.camera.fov / 2)) * distance) / Math.max(1, rect.height);
+        if (dragState.mode === "move") {
+          selected.position[dragState.axis] = THREE.MathUtils.clamp(dragState.startValue + pixels * worldPerPixel, -50, 50);
+        } else {
+          selected.scale[dragState.axis] = THREE.MathUtils.clamp(dragState.startValue + pixels * worldPerPixel, 0.08, 20);
+          updateDimensionReadout();
+        }
       }
       updateProperties();
       if (selectionBox) selectionBox.update();
@@ -382,11 +410,12 @@
     }
     function onTransformUp(event) {
       if (!dragState || dragState.pointerId !== event.pointerId) return;
+      const completedMode = dragState.mode;
       dragState = null;
       window.__simulationComponentDragging = false;
-      manualStatus.textContent = manualMode === "move" ?
-        "ההזזה הסתיימה. אפשר לגרור ידית אחרת." :
-        "שינוי הגודל הסתיים. אפשר לגרור ידית אחרת.";
+      manualStatus.textContent = completedMode === "freeMove" ?
+        "הגרירה החופשית הסתיימה." :
+        (manualMode === "move" ? "ההזזה הסתיימה. אפשר לגרור ידית אחרת." : "שינוי הגודל הסתיים. אפשר לגרור ידית אחרת.");
       updateProperties();
       refreshManualDock();
     }
