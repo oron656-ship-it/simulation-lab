@@ -31,7 +31,7 @@ html, body {
 }
 #bottom-nav {
   position: absolute; left: 0; right: 0; bottom: 0;
-  z-index: 5; display: flex; justify-content: space-around;
+  z-index: 30; display: flex; justify-content: space-around;
   align-items: center; gap: 4px;
   background: var(--panel); border-top: 1px solid var(--border);
   padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
@@ -114,7 +114,8 @@ button:focus-visible { outline: 2px solid #8fc5ff; outline-offset: 3px; }
   top: calc(env(safe-area-inset-top) + 12px);
   right: 12px;
   width: min(290px, 43vw);
-  max-height: calc(100% - 150px);
+  max-height: calc(100% - 190px);
+  bottom: calc(76px + env(safe-area-inset-bottom));
   overflow-y: auto;
   padding: 13px;
   border: 1px solid #38536b;
@@ -164,3 +165,30 @@ button:focus-visible { outline: 2px solid #8fc5ff; outline-offset: 3px; }
   touch-action: manipulation;
 }
 #delete-selected-component:active { background: #633039; }
+
+
+.properties-section-title {
+  display: block;
+  margin: 13px 0 8px;
+  color: #9fd2ff;
+  font-size: .9rem;
+}
+#component-dimensions input {
+  min-width: 0;
+  width: 100%;
+  padding: 8px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #101923;
+  color: var(--text);
+  font: inherit;
+  touch-action: manipulation;
+}
+#component-dimensions label {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  color: #b9c8d5;
+  font-size: .82rem;
+}
