@@ -91,11 +91,12 @@
       '<div class="object-properties-header"><strong>מאפייני אובייקט</strong><button type="button" id="close-object-properties" aria-label="סגור מאפיינים">✕</button></div>' +
       '<p id="selected-object-name">לא נבחר אובייקט</p>' +
       '<div class="transform-grid">' +
-      '<label>X <input data-position="x" type="number" step="0.1"></label>' +
-      '<label>Y <input data-position="y" type="number" step="0.1"></label>' +
-      '<label>Z <input data-position="z" type="number" step="0.1"></label>' +
+      '<label>מיקום X <input data-position="x" type="number" step="0.1"></label>' +
+      '<label>מיקום Y <input data-position="y" type="number" step="0.1"></label>' +
+      '<label>מיקום Z <input data-position="z" type="number" step="0.1"></label>' +
       '<label>סיבוב Y° <input data-rotation="y" type="number" step="5"></label>' +
-      '</div><p id="object-properties-hint">בחר רכיב בסצנה כדי לערוך את מיקומו.</p>' +
+      '</div><strong class="properties-section-title">מידות הרכיב</strong><div id="component-dimensions" class="transform-grid"></div>' +
+      '<p id="object-properties-hint">בחר רכיב בסצנה כדי לערוך את מיקומו ואת מידותיו.</p>' +
       '<button type="button" id="delete-selected-component">מחק רכיב</button>';
     workspace.appendChild(properties);
 
@@ -168,7 +169,6 @@
     function updateDimensionReadout() {
       if (!selected || !selected.userData.baseDimensions) return;
       const base = selected.userData.baseDimensions;
-      updateDimensionReadout();
       const dims = selected.userData.dimensions || {};
       const scale = selected.scale;
       Object.keys(base).forEach(function (key) {
@@ -259,10 +259,25 @@
       properties.querySelector('[data-position="y"]').value = selected.position.y.toFixed(2);
       properties.querySelector('[data-position="z"]').value = selected.position.z.toFixed(2);
       properties.querySelector('[data-rotation="y"]').value = THREE.MathUtils.radToDeg(selected.rotation.y).toFixed(0);
+      updateDimensionReadout();
       const dims = selected.userData.dimensions || {};
+      const dimensionBox = properties.querySelector("#component-dimensions");
+      dimensionBox.innerHTML = "";
+      Object.keys(dims).filter(function (key) { return key !== "unit"; }).forEach(function (key) {
+        const label = document.createElement("label");
+        label.textContent = ({ height: "גובה", width: "רוחב", diameter: "קוטר", nominalDiameter: "קוטר נומינלי", length: "אורך" }[key] || key);
+        const input = document.createElement("input");
+        input.type = "number";
+        input.step = "0.01";
+        input.min = "0.01";
+        input.value = Number(dims[key]).toFixed(2);
+        input.setAttribute("data-dimension", key);
+        label.appendChild(input);
+        dimensionBox.appendChild(label);
+      });
       const detail = Object.keys(dims).filter(function (key) { return key !== "unit"; })
         .map(function (key) { return key + ": " + dims[key] + " " + (dims.unit || ""); }).join(" · ");
-      hint.textContent = detail ? "מידות התחלתיות: " + detail : "ניתן לשנות מיקום וסיבוב.";
+      hint.textContent = detail ? "ניתן לערוך מידות כאן או לגרור את ידיות הרכיב." : "ניתן לשנות מיקום וסיבוב.";
     }
     function disposeComponent(object) {
       object.traverse(function (node) {
@@ -371,6 +386,26 @@
       const value = Number(event.target.value);
       if (!Number.isFinite(value)) return updateProperties();
       selected.rotation.y = THREE.MathUtils.degToRad(value % 360);
+      if (selectionBox) selectionBox.update();
+      updateGizmo();
+    });    
+    properties.addEventListener("change", function (event) {
+      const input = event.target.closest("[data-dimension]");
+      if (!input || !selected) return;
+      const key = input.getAttribute("data-dimension");
+      const value = Number(input.value);
+      const base = selected.userData.baseDimensions || {};
+      if (!Number.isFinite(value) || value <= 0 || !base[key]) return updateProperties();
+      const factor = value / base[key];
+      if (key === "height") selected.scale.y = factor;
+      else if (key === "width") selected.scale.z = factor;
+      else if (key === "length") selected.scale.x = factor;
+      else if (key === "diameter" || key === "nominalDiameter") {
+        selected.scale.y = factor;
+        selected.scale.z = factor;
+      }
+      updateDimensionReadout();
+      updateProperties();
       if (selectionBox) selectionBox.update();
       updateGizmo();
     });
