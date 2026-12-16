@@ -12,7 +12,8 @@
     }
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0b0f14);
+    scene.background = new THREE.Color(0xdfe6eb);
+    scene.fog = new THREE.Fog(0xdfe6eb, 18, 42);
 
     const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
     const initialCamera = new THREE.Vector3(3, 3, 5);
@@ -23,14 +24,39 @@
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.25;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     workspace.prepend(canvas);
 
-    scene.add(new THREE.AmbientLight(0xffffff, 1.1));
-    const light = new THREE.DirectionalLight(0xffffff, 1.4);
-    light.position.set(5, 8, 6);
+    const hemisphere = new THREE.HemisphereLight(0xffffff, 0x9aa7b2, 1.65);
+    scene.add(hemisphere);
+    const ambient = new THREE.AmbientLight(0xffffff, 0.45);
+    scene.add(ambient);
+    const light = new THREE.DirectionalLight(0xffffff, 2.4);
+    light.position.set(5, 9, 6);
+    light.castShadow = true;
+    light.shadow.mapSize.set(1024, 1024);
+    light.shadow.camera.near = 0.5;
+    light.shadow.camera.far = 30;
+    light.shadow.bias = -0.0002;
     scene.add(light);
+    const fillLight = new THREE.DirectionalLight(0xd7e9ff, 0.8);
+    fillLight.position.set(-6, 4, -4);
+    scene.add(fillLight);
 
-    const grid = new THREE.GridHelper(20, 20, 0x526477, 0x263746);
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(200, 200),
+      new THREE.MeshStandardMaterial({ color: 0xe9eef1, roughness: 0.96, metalness: 0 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -0.015;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const grid = new THREE.GridHelper(20, 40, 0x8999a5, 0xc5cfd6);
+    grid.position.y = 0.006;
     scene.add(grid);
 
     const axes = window.SimulationAxes.create(THREE);
@@ -40,9 +66,11 @@
     const cubeMaterial = new THREE.MeshStandardMaterial({
       color: 0x3a8eef,
       metalness: 0.2,
-      roughness: 0.42
+      roughness: 0.3
     });
     const cube = new THREE.Mesh(geometry, cubeMaterial);
+    cube.castShadow = true;
+    cube.receiveShadow = true;
     cube.position.y = 0.5;
     scene.add(cube);
 
