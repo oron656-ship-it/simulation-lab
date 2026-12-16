@@ -192,3 +192,47 @@ button:focus-visible { outline: 2px solid #8fc5ff; outline-offset: 3px; }
   color: #b9c8d5;
   font-size: .82rem;
 }
+
+
+.manual-transform-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  margin: 8px 0;
+}
+.manual-transform-modes button,
+.manual-axis-picker button {
+  min-height: 38px;
+  padding: 7px 5px;
+  border: 1px solid #405365;
+  border-radius: 9px;
+  background: #17212c;
+  color: var(--text);
+  font: inherit;
+  font-size: .82rem;
+  touch-action: manipulation;
+}
+.manual-transform-modes button[aria-pressed="true"],
+.manual-axis-picker button[aria-pressed="true"] {
+  background: #174b73;
+  border-color: #65baff;
+  box-shadow: inset 0 0 0 1px #65baff;
+}
+.manual-axis-picker {
+  display: flex;
+  gap: 7px;
+  margin: 7px 0;
+}
+.manual-axis-picker button { flex: 1; font-weight: 700; }
+#manual-transform-status {
+  margin: 6px 0 10px;
+  color: #9fd2ff;
+  font-size: .78rem;
+  line-height: 1.45;
+}
+#object-properties {
+  z-index: 20;
+  bottom: calc(76px + env(safe-area-inset-bottom));
+  max-height: calc(100% - 190px);
+}
+#bottom-nav { z-index: 30; }
