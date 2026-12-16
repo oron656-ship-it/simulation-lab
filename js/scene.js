@@ -12,8 +12,8 @@
     }
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xdfe6eb);
-    scene.fog = new THREE.Fog(0xdfe6eb, 18, 42);
+    scene.background = new THREE.Color(0xc7d0d7);
+    scene.fog = new THREE.Fog(0xc7d0d7, 18, 42);
 
     const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
     const initialCamera = new THREE.Vector3(3, 3, 5);
@@ -25,7 +25,7 @@
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.25;
+    renderer.toneMappingExposure = 1.12;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     workspace.prepend(canvas);
@@ -48,14 +48,14 @@
 
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(200, 200),
-      new THREE.MeshStandardMaterial({ color: 0xe9eef1, roughness: 0.96, metalness: 0 })
+      new THREE.MeshStandardMaterial({ color: 0xd5dce1, roughness: 0.96, metalness: 0 })
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -0.015;
     floor.receiveShadow = true;
     scene.add(floor);
 
-    const grid = new THREE.GridHelper(20, 40, 0x8999a5, 0xc5cfd6);
+    const grid = new THREE.GridHelper(20, 40, 0x7e8d98, 0xb2bdc5);
     grid.position.y = 0.006;
     scene.add(grid);
 
