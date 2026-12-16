@@ -61,6 +61,7 @@
 
   function initialize(sceneApi) {
     if (!sceneApi || !sceneApi.scene || !sceneApi.camera || !window.THREE) return;
+    const THREE = window.THREE;
     const workspace = document.getElementById("workspace");
     const canvas = sceneApi.renderer.domElement;
     if (!workspace || !canvas || document.getElementById("component-library")) return;
