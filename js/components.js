@@ -214,8 +214,20 @@
       scaleRange.value = String(Math.max(25, Math.min(300, percent)));
       scaleValue.textContent = percent + "%";
     }
+    // Keep the complete component above the workspace floor after every transform.
+    function enforceFloorClearance(object) {
+      if (!object) return;
+      object.updateMatrixWorld(true);
+      const bounds = new THREE.Box3().setFromObject(object);
+      if (Number.isFinite(bounds.min.y) && bounds.min.y < 0.01) {
+        object.position.y += 0.01 - bounds.min.y;
+        object.updateMatrixWorld(true);
+      }
+    }
+
     function applyManualChange(message) {
       if (!selected) return;
+      enforceFloorClearance(selected);
       updateProperties();
       if (selectionBox) selectionBox.update();
       updateGizmo();
@@ -461,6 +473,7 @@
           updateDimensionReadout();
         }
       }
+      enforceFloorClearance(selected);
       if (dragState.mode === "freeMove" || dragState.mode === "move") snapToNearestPort();
       updateProperties();
       if (selectionBox) selectionBox.update();
@@ -578,6 +591,7 @@
         count += 1;
         object.position.set(((count - 1) % 3) * 1.9 - 1.9, 0, Math.floor((count - 1) / 3) * 1.9 - 1.9);
         sceneApi.scene.add(object);
+        enforceFloorClearance(object);
         status.textContent = object.userData.displayName + " נוסף לסצנה.";
         selectObject(object);
       });
@@ -616,6 +630,7 @@
         const value = Number(input.value);
         if (!Number.isFinite(value)) return updateProperties();
         selected.position[axis] = Math.max(-50, Math.min(50, value));
+        enforceFloorClearance(selected);
         if (selectionBox) selectionBox.update();
         updateGizmo();
       });
@@ -643,6 +658,7 @@
         selected.scale.y = factor;
         selected.scale.z = factor;
       }
+      enforceFloorClearance(selected);
       updateDimensionReadout();
       updateProperties();
       if (selectionBox) selectionBox.update();
