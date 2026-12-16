@@ -1,4 +1,4 @@
-/* World axes: positive X/Y/Z directions only, from origin to +3 m. */
+/* World axes: full positive and negative axis lines; positive labels/arrows only. */
 (function () {
   "use strict";
 
@@ -46,13 +46,13 @@
 
     defs.forEach(function (axis) {
       const size = [T, T, T];
-      size[axis.dimension] = L;
+      size[axis.dimension] = L * 2;
       const barGeometry = new THREE.BoxGeometry(size[0], size[1], size[2]);
       const barMaterial = new THREE.MeshBasicMaterial({ color: axis.color });
       geos.push(barGeometry);
       mats.push(barMaterial);
       const bar = new THREE.Mesh(barGeometry, barMaterial);
-      bar.position.copy(vector(axis.positive).multiplyScalar(L / 2));
+      bar.position.set(0, 0, 0);
       axes.add(bar);
 
       const direction = vector(axis.positive);
