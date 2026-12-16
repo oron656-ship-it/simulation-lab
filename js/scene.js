@@ -180,8 +180,8 @@
       const delta = lastTime ? Math.min((time - lastTime) / 1000, 0.05) : 0;
       lastTime = time;
       if (rotating) {
+        // Keep the cube upright: rotate only around the vertical Y axis.
         cube.rotation.y += delta * 0.55;
-        cube.rotation.x += delta * 0.18;
       }
       renderer.render(scene, camera);
     }
