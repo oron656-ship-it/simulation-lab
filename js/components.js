@@ -55,10 +55,10 @@
 
     // Fluid connection points are local-space positions in meters.
     const snapPoints = {
-      tank: [{ x: 0, y: -0.31, z: 0, kind: "fluid" }],
-      pipe: [{ x: -1.04, y: 0.18, z: 0, kind: "fluid" }, { x: 1.04, y: 0.18, z: 0, kind: "fluid" }],
-      valve: [{ x: -0.4, y: 0.18, z: 0, kind: "fluid" }, { x: 0.4, y: 0.18, z: 0, kind: "fluid" }],
-      pump: [{ x: -1.05, y: 0.35, z: 0, kind: "fluid" }, { x: 0.82, y: 0.35, z: 0, kind: "fluid" }]
+      tank: [{ x: 0, y: -0.31, z: 0, dx: 0, dy: -1, dz: 0, kind: "fluid" }],
+      pipe: [{ x: -1.04, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 1.04, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }],
+      valve: [{ x: -0.4, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 0.4, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }],
+      pump: [{ x: -1.05, y: 0.35, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 0.82, y: 0.35, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }]
     };
     group.userData.snapPoints = snapPoints[type] || [];
 
@@ -374,6 +374,9 @@
           candidate.updateMatrixWorld(true);
           candidate.userData.snapPoints.forEach(function (targetLocal) {
             if (sourceLocal.kind !== targetLocal.kind) return;
+            const sourceDirection = new THREE.Vector3(sourceLocal.dx, sourceLocal.dy, sourceLocal.dz).transformDirection(selected.matrixWorld);
+            const targetDirection = new THREE.Vector3(targetLocal.dx, targetLocal.dy, targetLocal.dz).transformDirection(candidate.matrixWorld);
+            if (sourceDirection.dot(targetDirection) > -0.85) return;
             const targetWorld = new THREE.Vector3(targetLocal.x, targetLocal.y, targetLocal.z);
             candidate.localToWorld(targetWorld);
             const distance = sourceWorld.distanceTo(targetWorld);
