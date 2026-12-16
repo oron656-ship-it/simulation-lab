@@ -249,30 +249,29 @@ button:focus-visible { outline: 2px solid #8fc5ff; outline-offset: 3px; }
 #bottom-nav { z-index: 1000; }
 
 
-/* Safari browser mode: use the changing visible viewport, not a fixed document. */
-@media (display-mode: browser) {
-  html, body {
-    position: relative;
-    inset: auto;
-    width: 100%;
-    height: 100vh;
-    min-height: 100vh;
-  }
-  @supports (height: 100dvh) {
-    html, body {
-      height: 100dvh;
-      min-height: 100dvh;
-    }
-  }
-  #workspace {
-    position: absolute;
-    inset: 0;
-  }
-  #bottom-nav {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 1000;
-  }
+/* Safari browser mode: the visual viewport controller supplies the real visible height. */
+.safari-browser-mode html {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  height: var(--safari-visible-height, 100vh);
+}
+.safari-browser-mode body {
+  position: fixed;
+  inset: var(--safari-visible-top, 0px) 0 auto 0;
+  width: 100%;
+  height: var(--safari-visible-height, 100vh);
+  min-height: 0;
+}
+.safari-browser-mode #workspace {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+}
+.safari-browser-mode #bottom-nav {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1000;
 }
