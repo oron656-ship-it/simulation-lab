@@ -4,7 +4,7 @@
 
   function createAxes(THREE) {
     const axes = new THREE.Group();
-    const L = 3;
+    const L = 4.5;
     const T = 0.03;
     const geos = [];
     const mats = [];
