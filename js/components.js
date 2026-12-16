@@ -669,6 +669,8 @@
 
     const originalRender = sceneApi.renderer.render.bind(sceneApi.renderer);
     sceneApi.renderer.render = function (scene, camera) {
+      // Final safety net: keep the selected component above the floor even if another control changes its transform.
+      if (selected) enforceFloorClearance(selected);
       if (selectionBox) selectionBox.update();
       if (gizmo) updateGizmo();
       return originalRender(scene, camera);
