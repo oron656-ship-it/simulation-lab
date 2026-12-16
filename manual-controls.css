@@ -46,3 +46,9 @@
   .manual-dpad { grid-template-rows:repeat(3,32px); }
   .manual-dock-title strong { font-size:13px; }
 }
+
+/* Legacy transform toggles are superseded by the independent dock. */
+#object-properties .manual-transform-modes,
+#object-properties .manual-axis-picker,
+#object-properties #manual-transform-status,
+#object-properties .properties-section-title:first-of-type { display: none !important; }
