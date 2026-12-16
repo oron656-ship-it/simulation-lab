@@ -30,8 +30,9 @@
       part(new THREE.CylinderGeometry(0.62, 0.62, 1.65, 40, 1, false), metal, 0, 0.95, 0);
       part(new THREE.CylinderGeometry(0.62, 0.62, 0.08, 40), accent, 0, 1.79, 0);
       part(new THREE.CylinderGeometry(0.62, 0.62, 0.08, 40), dark, 0, 0.11, 0);
-      part(new THREE.CylinderGeometry(0.09, 0.09, 0.38, 16), accent, 0, -0.12, 0);
-      group.userData.dimensions = { diameter: 1.24, height: 1.9, unit: "m" };
+      // The tank is created without the lower support/stand.
+      // Its measured height includes only the tank body and end caps.
+      group.userData.dimensions = { diameter: 1.24, height: 1.76, unit: "m" };
     } else if (type === "pipe") {
       part(new THREE.CylinderGeometry(0.13, 0.13, 2, 24), metal, 0, 0.18, 0).rotation.z = Math.PI / 2;
       [-0.88, 0.88].forEach(function (x) {
@@ -64,7 +65,7 @@
 
     // Fluid connection points are local-space positions in meters.
     const snapPoints = {
-      tank: [{ x: 0, y: -0.31, z: 0, dx: 0, dy: -1, dz: 0, kind: "fluid" }],
+      tank: [{ x: 0, y: 0.07, z: 0, dx: 0, dy: -1, dz: 0, kind: "fluid" }],
       pipe: [{ x: -1.04, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 1.04, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }],
       valve: [{ x: -0.4, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 0.4, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }],
       pump: [{ x: -1.05, y: 0.35, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 0.82, y: 0.35, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }]
