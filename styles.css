@@ -149,3 +149,18 @@ button:focus-visible { outline: 2px solid #8fc5ff; outline-offset: 3px; }
   #object-properties { width: min(260px, 48vw); }
   .transform-grid { gap: 6px; }
 }
+
+
+#delete-selected-component {
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid #a94b55;
+  border-radius: 10px;
+  background: #48232a;
+  color: #ffe8e8;
+  font: inherit;
+  font-weight: 650;
+  touch-action: manipulation;
+}
+#delete-selected-component:active { background: #633039; }
