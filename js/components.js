@@ -330,6 +330,7 @@
     });
 
     function onCanvasPointerDown(event) {
+      if (dragState) return;
       pointerStart = { x: event.clientX, y: event.clientY };
     }
     function onCanvasPointerUp(event) {
