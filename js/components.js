@@ -330,18 +330,18 @@
       ["x", "y", "z"].forEach(function (axis) {
         const direction = new THREE.Vector3(axis === "x" ? 1 : 0, axis === "y" ? 1 : 0, axis === "z" ? 1 : 0);
         const color = axisColors[axis];
-        const line = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1, 8), new THREE.MeshBasicMaterial({ color: color, depthTest: false }));
+        const line = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1, 8), new THREE.MeshBasicMaterial({ color: color, depthTest: true }));
         line.position.copy(direction).multiplyScalar(0.52);
         line.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
         line.renderOrder = 20;
         gizmo.add(line);
-        const move = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), new THREE.MeshBasicMaterial({ color: color, depthTest: false }));
+        const move = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), new THREE.MeshBasicMaterial({ color: color, depthTest: true }));
         move.position.copy(direction).multiplyScalar(1.12);
         move.renderOrder = 21;
         move.userData = { transformHandle: true, mode: "move", axis: axis };
         gizmo.add(move);
         gizmoHandles.push(move);
-        const scale = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshBasicMaterial({ color: color, depthTest: false }));
+        const scale = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshBasicMaterial({ color: color, depthTest: true }));
         scale.position.copy(direction).multiplyScalar(1.48);
         scale.renderOrder = 21;
         scale.userData = { transformHandle: true, mode: "scale", axis: axis };
