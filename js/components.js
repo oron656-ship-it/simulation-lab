@@ -52,6 +52,16 @@
       group.userData.dimensions = { length: 1.55, width: 0.84, height: 0.9, unit: "m" };
     }
 
+
+    // Fluid connection points are local-space positions in meters.
+    const snapPoints = {
+      tank: [{ x: 0, y: -0.31, z: 0, kind: "fluid" }],
+      pipe: [{ x: -1.04, y: 0.18, z: 0, kind: "fluid" }, { x: 1.04, y: 0.18, z: 0, kind: "fluid" }],
+      valve: [{ x: -0.4, y: 0.18, z: 0, kind: "fluid" }, { x: 0.4, y: 0.18, z: 0, kind: "fluid" }],
+      pump: [{ x: -1.05, y: 0.35, z: 0, kind: "fluid" }, { x: 0.82, y: 0.35, z: 0, kind: "fluid" }]
+    };
+    group.userData.snapPoints = snapPoints[type] || [];
+
     group.userData.displayName = CATALOG.find(function (item) { return item.id === type; }).name;
     group.traverse(function (child) {
       if (child.isMesh) child.userData.parentComponent = group;
@@ -146,6 +156,9 @@
     let pointerStart = null;
     let dragState = null;
     let manualMode = "move";
+    let snapEnabled = true;
+    const SNAP_GRID = 0.25;
+    const SNAP_DISTANCE = 0.45;
     const activeAxes = new Set(["x", "y", "z"]);
     const manualStatus = properties.querySelector("#manual-transform-status");
     let gizmo = null;
@@ -158,7 +171,7 @@
     controlDock.hidden = true;
     controlDock.setAttribute("aria-label", "לוח שליטה ידנית");
     controlDock.innerHTML =
-      '<div class="manual-dock-title"><strong>שליטה ידנית</strong><span id="manual-selected-name">רכיב נבחר</span></div>' +
+      '<div class="manual-dock-title"><strong>שליטה ידנית</strong><span id="manual-selected-name">רכיב נבחר</span><button type="button" id="snap-toggle" aria-pressed="true">הצמדה פעילה</button></div>' +
       '<div class="manual-dock-layout">' +
         '<div class="manual-dock-left">' +
           '<strong>הזזה</strong><div class="manual-dpad">' +
@@ -184,6 +197,14 @@
     const scaleRange = controlDock.querySelector("#manual-scale-range");
     const scaleValue = controlDock.querySelector("#manual-scale-value");
     const dockStatus = controlDock.querySelector("#manual-dock-status");
+    const snapToggle = controlDock.querySelector("#snap-toggle");
+    snapToggle.addEventListener("click", function () {
+      snapEnabled = !snapEnabled;
+      snapToggle.setAttribute("aria-pressed", String(snapEnabled));
+      snapToggle.textContent = snapEnabled ? "הצמדה פעילה" : "הצמדה כבויה";
+      dockStatus.textContent = snapEnabled ? "הצמדה לרשת ולנקודות חיבור הופעלה." : "הצמדה כבויה; תנועה חופשית.";
+    });
+
     function refreshManualDock() {
       if (!selected) { controlDock.hidden = true; return; }
       controlDock.hidden = false;
@@ -339,6 +360,42 @@
       const length = Math.hypot(dx, dy) || 1;
       return { x: dx / length, y: dy / length };
     }
+
+    function snapToNearestPort() {
+      if (!snapEnabled || !selected || !selected.userData.snapPoints) return false;
+      sceneApi.scene.updateMatrixWorld(true);
+      selected.updateMatrixWorld(true);
+      let best = null;
+      selected.userData.snapPoints.forEach(function (sourceLocal) {
+        const sourceWorld = new THREE.Vector3(sourceLocal.x, sourceLocal.y, sourceLocal.z);
+        selected.localToWorld(sourceWorld);
+        sceneApi.scene.traverse(function (candidate) {
+          if (candidate === selected || !candidate.userData || !candidate.userData.snapPoints) return;
+          candidate.updateMatrixWorld(true);
+          candidate.userData.snapPoints.forEach(function (targetLocal) {
+            if (sourceLocal.kind !== targetLocal.kind) return;
+            const targetWorld = new THREE.Vector3(targetLocal.x, targetLocal.y, targetLocal.z);
+            candidate.localToWorld(targetWorld);
+            const distance = sourceWorld.distanceTo(targetWorld);
+            if (distance <= SNAP_DISTANCE && (!best || distance < best.distance)) {
+              best = { distance: distance, delta: targetWorld.sub(sourceWorld) };
+            }
+          });
+        });
+      });
+      if (!best) return false;
+      selected.position.add(best.delta);
+      return true;
+    }
+
+    function finalizeSnapping() {
+      if (!snapEnabled || !selected) return "הגרירה הסתיימה.";
+      if (snapToNearestPort()) return "הרכיב הוצמד לנקודת חיבור.";
+      selected.position.x = Math.round(selected.position.x / SNAP_GRID) * SNAP_GRID;
+      selected.position.z = Math.round(selected.position.z / SNAP_GRID) * SNAP_GRID;
+      return "הרכיב הוצמד לרשת במרווח 25 ס״מ.";
+    }
+
     function onTransformDown(event) {
       if (event.button !== undefined && event.button !== 0) return;
       const ray = makeRay(event);
@@ -401,6 +458,7 @@
           updateDimensionReadout();
         }
       }
+      if (dragState.mode === "freeMove" || dragState.mode === "move") snapToNearestPort();
       updateProperties();
       if (selectionBox) selectionBox.update();
       updateGizmo();
@@ -412,10 +470,9 @@
       if (!dragState || dragState.pointerId !== event.pointerId) return;
       const completedMode = dragState.mode;
       dragState = null;
+      const snapMessage = completedMode === "freeMove" || completedMode === "move" ? finalizeSnapping() : "שינוי הגודל הסתיים.";
       window.__simulationComponentDragging = false;
-      manualStatus.textContent = completedMode === "freeMove" ?
-        "הגרירה החופשית הסתיימה." :
-        (manualMode === "move" ? "ההזזה הסתיימה. אפשר לגרור ידית אחרת." : "שינוי הגודל הסתיים. אפשר לגרור ידית אחרת.");
+      manualStatus.textContent = snapMessage;
       updateProperties();
       refreshManualDock();
     }
