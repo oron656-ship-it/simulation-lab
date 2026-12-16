@@ -99,3 +99,47 @@
   color: #e6edf3 !important;
   border-color: #438bd4 !important;
 }
+
+/* Compact overlays keep the model visible while editing. */
+#manual-control-dock {
+  left: 12px !important;
+  right: auto !important;
+  width: min(430px, calc(100% - 24px)) !important;
+  max-height: min(34vh, 245px) !important;
+  padding: 8px !important;
+  border-radius: 14px !important;
+}
+.manual-dock-title { margin-bottom: 6px !important; }
+.manual-dock-layout { gap: 8px !important; }
+.manual-dpad { grid-template-rows: repeat(3, 30px) !important; gap: 3px !important; }
+.manual-dpad button, #manual-control-dock button { padding: 4px !important; }
+.manual-control-group { margin-bottom: 5px !important; }
+.manual-dock-left > strong, .manual-control-group > strong, .manual-scale > strong { margin-bottom: 4px !important; }
+.manual-button-row button { min-height: 29px !important; }
+.manual-scale { margin-top: 5px !important; gap: 4px !important; }
+#manual-dock-status { margin: 2px 0 0 !important; }
+#workspace #component-library {
+  top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
+  left: 12px !important;
+  right: auto !important;
+  bottom: auto !important;
+  width: min(340px, calc(100% - 24px)) !important;
+  max-height: min(48vh, 300px) !important;
+  padding: 10px !important;
+}
+@media (orientation: landscape) {
+  #manual-control-dock {
+    left: 12px !important;
+    right: auto !important;
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important;
+    width: min(400px, 46vw) !important;
+    max-height: min(48vh, 260px) !important;
+    margin: 0 !important;
+  }
+  #workspace #component-library {
+    left: 12px !important;
+    right: auto !important;
+    width: min(320px, 38vw) !important;
+    max-height: min(58vh, 310px) !important;
+  }
+}
