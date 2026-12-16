@@ -321,6 +321,8 @@
       const size = box.getSize(new THREE.Vector3());
       const reach = Math.max(size.x, size.y, size.z) * 0.5 + 0.35;
       gizmo.position.copy(selected.position);
+      // Lift the transform gizmo above the floor so horizontal axes remain visible.
+      gizmo.position.y += 0.18;
       gizmo.scale.setScalar(Math.max(0.7, Math.min(2.5, reach / 1.48)));
     }
     function buildGizmo() {
