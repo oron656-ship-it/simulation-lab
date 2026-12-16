@@ -1,4 +1,4 @@
-/* Engineering component library — first offline-ready primitive set. */
+/* Engineering component library with in-scene selection and basic transforms. */
 (function () {
   "use strict";
 
@@ -13,7 +13,6 @@
     const group = new THREE.Group();
     group.userData.componentType = type;
     group.userData.componentId = type + "-" + Date.now() + "-" + Math.floor(Math.random() * 10000);
-
     const metal = new THREE.MeshStandardMaterial({ color: 0x8296a8, metalness: 0.62, roughness: 0.34 });
     const accent = new THREE.MeshStandardMaterial({ color: 0x278bd2, metalness: 0.35, roughness: 0.4 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x263746, metalness: 0.5, roughness: 0.45 });
@@ -61,9 +60,10 @@
   }
 
   function initialize(sceneApi) {
-    if (!sceneApi || !sceneApi.scene || !window.THREE) return;
+    if (!sceneApi || !sceneApi.scene || !sceneApi.camera || !window.THREE) return;
     const workspace = document.getElementById("workspace");
-    if (!workspace || document.getElementById("component-library")) return;
+    const canvas = sceneApi.renderer.domElement;
+    if (!workspace || !canvas || document.getElementById("component-library")) return;
 
     const panel = document.createElement("section");
     panel.id = "component-library";
@@ -81,18 +81,76 @@
       }).join("") + '</div><p id="component-library-status" role="status">עדיין לא נוספו רכיבים.</p>';
     workspace.appendChild(panel);
 
+    const properties = document.createElement("section");
+    properties.id = "object-properties";
+    properties.dir = "rtl";
+    properties.hidden = true;
+    properties.setAttribute("aria-label", "מאפייני האובייקט הנבחר");
+    properties.innerHTML =
+      '<div class="object-properties-header"><strong>מאפייני אובייקט</strong><button type="button" id="close-object-properties" aria-label="סגור מאפיינים">✕</button></div>' +
+      '<p id="selected-object-name">לא נבחר אובייקט</p>' +
+      '<div class="transform-grid">' +
+      '<label>X <input data-position="x" type="number" step="0.1"></label>' +
+      '<label>Y <input data-position="y" type="number" step="0.1"></label>' +
+      '<label>Z <input data-position="z" type="number" step="0.1"></label>' +
+      '<label>סיבוב Y° <input data-rotation="y" type="number" step="5"></label>' +
+      '</div><p id="object-properties-hint">בחר רכיב בסצנה כדי לערוך את מיקומו.</p>';
+    workspace.appendChild(properties);
+
     const navButtons = Array.from(document.querySelectorAll("#bottom-nav button"));
     const componentsButton = navButtons.find(function (button) { return button.textContent.trim() === "רכיבים"; });
-    const closeButton = panel.querySelector("#close-component-library");
+    const closeLibrary = panel.querySelector("#close-component-library");
+    const closeProperties = properties.querySelector("#close-object-properties");
     const status = panel.querySelector("#component-library-status");
+    const nameLabel = properties.querySelector("#selected-object-name");
+    const hint = properties.querySelector("#object-properties-hint");
     let count = 0;
+    let selected = null;
+    let selectionBox = null;
+    let pointerStart = null;
 
-    function showPanel(show) {
+    function showLibrary(show) {
       panel.hidden = !show;
       if (componentsButton) componentsButton.setAttribute("aria-pressed", String(show));
     }
-    if (componentsButton) componentsButton.addEventListener("click", function () { showPanel(panel.hidden); });
-    closeButton.addEventListener("click", function () { showPanel(false); });
+    function showProperties(show) { properties.hidden = !show; }
+    function updateProperties() {
+      if (!selected) return;
+      nameLabel.textContent = selected.userData.displayName || "רכיב";
+      properties.querySelector('[data-position="x"]').value = selected.position.x.toFixed(2);
+      properties.querySelector('[data-position="y"]').value = selected.position.y.toFixed(2);
+      properties.querySelector('[data-position="z"]').value = selected.position.z.toFixed(2);
+      properties.querySelector('[data-rotation="y"]').value = THREE.MathUtils.radToDeg(selected.rotation.y).toFixed(0);
+      const dims = selected.userData.dimensions || {};
+      const detail = Object.keys(dims).filter(function (key) { return key !== "unit"; })
+        .map(function (key) { return key + ": " + dims[key] + " " + (dims.unit || ""); }).join(" · ");
+      hint.textContent = detail ? "מידות התחלתיות: " + detail : "ניתן לשנות מיקום וסיבוב.";
+    }
+    function selectObject(object) {
+      if (selectionBox) {
+        sceneApi.scene.remove(selectionBox);
+        selectionBox.geometry.dispose();
+        selectionBox.material.dispose();
+        selectionBox = null;
+      }
+      selected = object || null;
+      if (!selected) {
+        showProperties(false);
+        return;
+      }
+      selectionBox = new THREE.BoxHelper(selected, 0x75c5ff);
+      selectionBox.material.depthTest = false;
+      selectionBox.material.transparent = true;
+      selectionBox.material.opacity = 0.95;
+      sceneApi.scene.add(selectionBox);
+      updateProperties();
+      showProperties(true);
+      showLibrary(false);
+    }
+
+    if (componentsButton) componentsButton.addEventListener("click", function () { showLibrary(panel.hidden); });
+    closeLibrary.addEventListener("click", function () { showLibrary(false); });
+    closeProperties.addEventListener("click", function () { showProperties(false); });
 
     panel.querySelectorAll("[data-component]").forEach(function (button) {
       button.addEventListener("click", function () {
@@ -101,10 +159,59 @@
         count += 1;
         object.position.set(((count - 1) % 3) * 1.9 - 1.9, 0, Math.floor((count - 1) / 3) * 1.9 - 1.9);
         sceneApi.scene.add(object);
-        status.textContent = object.userData.displayName + " נוסף לסצנה. מידות התחלתיות במטרים; ניתן יהיה לערוך אותן בשלב הבא.";
-        showPanel(true);
+        status.textContent = object.userData.displayName + " נוסף לסצנה.";
+        selectObject(object);
       });
     });
+
+    function onCanvasPointerDown(event) {
+      pointerStart = { x: event.clientX, y: event.clientY };
+    }
+    function onCanvasPointerUp(event) {
+      if (!pointerStart) return;
+      const moved = Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y);
+      pointerStart = null;
+      if (moved > 7) return;
+      const rect = canvas.getBoundingClientRect();
+      const pointer = new THREE.Vector2(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      const raycaster = new THREE.Raycaster();
+      raycaster.setFromCamera(pointer, sceneApi.camera);
+      const targets = [];
+      sceneApi.scene.traverse(function (node) {
+        if (node.isMesh && node.userData.parentComponent) targets.push(node);
+      });
+      const hit = raycaster.intersectObjects(targets, false)[0];
+      selectObject(hit ? hit.object.userData.parentComponent : null);
+    }
+    canvas.addEventListener("pointerdown", onCanvasPointerDown);
+    canvas.addEventListener("pointerup", onCanvasPointerUp);
+
+    properties.querySelectorAll("[data-position]").forEach(function (input) {
+      input.addEventListener("change", function () {
+        if (!selected) return;
+        const axis = input.getAttribute("data-position");
+        const value = Number(input.value);
+        if (!Number.isFinite(value)) return updateProperties();
+        selected.position[axis] = Math.max(-50, Math.min(50, value));
+        if (selectionBox) selectionBox.update();
+      });
+    });
+    properties.querySelector('[data-rotation="y"]').addEventListener("change", function (event) {
+      if (!selected) return;
+      const value = Number(event.target.value);
+      if (!Number.isFinite(value)) return updateProperties();
+      selected.rotation.y = THREE.MathUtils.degToRad(value % 360);
+      if (selectionBox) selectionBox.update();
+    });
+
+    const originalRender = sceneApi.renderer.render.bind(sceneApi.renderer);
+    sceneApi.renderer.render = function (scene, camera) {
+      if (selectionBox) selectionBox.update();
+      return originalRender(scene, camera);
+    };
   }
 
   window.SimulationComponents = { catalog: CATALOG, initialize: initialize };
