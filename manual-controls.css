@@ -52,3 +52,26 @@
 #object-properties .manual-axis-picker,
 #object-properties #manual-transform-status,
 #object-properties .properties-section-title:first-of-type { display: none !important; }
+
+/* Keep the component library above the 3D canvas and manual control dock. */
+#workspace #component-library {
+  position: absolute !important;
+  z-index: 60 !important;
+  top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
+  left: 12px !important;
+  right: 12px !important;
+  bottom: calc(86px + env(safe-area-inset-bottom, 0px)) !important;
+  max-height: none !important;
+  overflow-y: auto !important;
+  pointer-events: auto !important;
+  background: rgba(14, 20, 29, .98) !important;
+  border: 1px solid #40536a !important;
+  border-radius: 16px !important;
+  padding: 14px !important;
+  color: #eaf2fb !important;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+#workspace #component-library[hidden] { display: none !important; }
+#workspace #component-library button { pointer-events: auto !important; touch-action: manipulation; }
+#manual-control-dock { z-index: 30; }
