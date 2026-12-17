@@ -143,6 +143,7 @@
     function onPointerUp(event) {
       pointers.delete(event.pointerId);
       previousDistance = 0;
+      canvas.dispatchEvent(new CustomEvent("simulation:viewchange"));
     }
 
     canvas.addEventListener("pointerdown", onPointerDown);
@@ -199,6 +200,32 @@
       renderer: renderer,
       cube: cube,
       axes: axes,
+      getViewState: function () {
+        return {
+          target: target.toArray(),
+          theta: theta,
+          phi: phi,
+          radius: radius,
+          cubeRotation: cube.rotation.toArray(),
+          rotating: rotating
+        };
+      },
+      setViewState: function (state) {
+        if (!state || typeof state !== "object") return;
+        if (Array.isArray(state.target) && state.target.length >= 3) target.fromArray(state.target);
+        if (Number.isFinite(state.theta)) theta = state.theta;
+        if (Number.isFinite(state.phi)) phi = state.phi;
+        if (Number.isFinite(state.radius)) radius = state.radius;
+        if (Array.isArray(state.cubeRotation) && state.cubeRotation.length >= 3) {
+          cube.rotation.set(state.cubeRotation[0], state.cubeRotation[1], state.cubeRotation[2]);
+        }
+        if (typeof state.rotating === "boolean") rotating = state.rotating;
+        updateCamera();
+        if (rotationButton) {
+          rotationButton.textContent = rotating ? "עצור סיבוב" : "המשך סיבוב";
+          rotationButton.setAttribute("aria-pressed", String(!rotating));
+        }
+      },
       dispose: function () {
         running = false;
         window.removeEventListener("resize", resize);
