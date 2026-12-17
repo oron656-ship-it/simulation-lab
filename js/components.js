@@ -148,6 +148,7 @@
         manualStatus.textContent = manualMode === "move" ?
           "מצב הזזה: גרור כדור צבעוני לאורך הציר הרצוי." :
           "מצב שינוי גודל: גרור קובייה צבעונית בקצה הציר.";
+        scheduleSave();
       });
     });
     properties.querySelectorAll("[data-manual-axis]").forEach(function (button) {
@@ -159,6 +160,7 @@
         manualStatus.textContent = activeAxes.size ?
           "צירים פעילים: " + Array.from(activeAxes).map(function (a) { return a.toUpperCase(); }).join(", ") :
           "לא נבחר ציר. בחר לפחות ציר אחד.";
+        scheduleSave();
       });
     });
 
@@ -168,6 +170,142 @@
     let pointerStart = null;
     let dragState = null;
     let manualMode = "move";
+    const STORAGE_PROJECT_ID = "simulation-lab-default-project";
+    let storageReady = false;
+    let saveTimer = null;
+    let saveQueue = Promise.resolve();
+
+    function collectProjectData() {
+      const components = [];
+      sceneApi.scene.traverse(function (object) {
+        if (!object.userData || !object.userData.componentId || !object.userData.componentType) return;
+        components.push({
+          id: object.userData.componentId,
+          type: object.userData.componentType,
+          name: object.userData.displayName || "",
+          position: object.position.toArray(),
+          rotation: object.rotation.toArray(),
+          scale: object.scale.toArray(),
+          dimensions: Object.assign({}, object.userData.dimensions || {}),
+          baseDimensions: Object.assign({}, object.userData.baseDimensions || object.userData.dimensions || {})
+        });
+      });
+      return {
+        format: "simulation-lab-project",
+        dataVersion: 1,
+        savedAt: new Date().toISOString(),
+        components: components,
+        view: typeof sceneApi.getViewState === "function" ? sceneApi.getViewState() : null,
+        editor: {
+          manualMode: manualMode,
+          snapEnabled: snapEnabled,
+          manualStep: manualStep,
+          activeAxes: Array.from(activeAxes)
+        }
+      };
+    }
+
+    function persistNow() {
+      if (!storageReady || !window.SimulationStorage) return Promise.resolve(false);
+      if (saveTimer) {
+        window.clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      const snapshot = collectProjectData();
+      saveQueue = saveQueue.catch(function () {}).then(function () {
+        return window.SimulationStorage.saveProject({
+          id: STORAGE_PROJECT_ID,
+          name: "הפרויקט הראשי",
+          data: snapshot
+        });
+      });
+      return saveQueue.then(function () { return true; }).catch(function (error) {
+        console.error("Local project save failed:", error);
+        status.textContent = "השמירה המקומית נכשלה: " + (error.message || "שגיאה");
+        return false;
+      });
+    }
+
+    function scheduleSave() {
+      if (!storageReady) return;
+      if (saveTimer) window.clearTimeout(saveTimer);
+      saveTimer = window.setTimeout(persistNow, 450);
+    }
+
+    async function restoreLocalProject() {
+      if (!window.SimulationStorage) {
+        storageReady = true;
+        status.textContent = "מערכת השמירה המקומית לא נטענה.";
+        return;
+      }
+      try {
+        await window.SimulationStorage.open();
+        if (window.SimulationStorage.requestPersistentStorage) {
+          window.SimulationStorage.requestPersistentStorage().catch(function () {});
+        }
+        const record = await window.SimulationStorage.loadProject(STORAGE_PROJECT_ID);
+        const data = record && record.data;
+        if (data && data.format === "simulation-lab-project" && Array.isArray(data.components)) {
+          data.components.forEach(function (saved) {
+            if (!saved || !CATALOG.some(function (item) { return item.id === saved.type; })) return;
+            const object = createComponent(saved.type, THREE);
+            object.userData.componentId = String(saved.id || object.userData.componentId);
+            object.userData.displayName = saved.name || object.userData.displayName;
+            if (Array.isArray(saved.position)) object.position.fromArray(saved.position);
+            if (Array.isArray(saved.rotation)) object.rotation.set(saved.rotation[0] || 0, saved.rotation[1] || 0, saved.rotation[2] || 0);
+            if (Array.isArray(saved.scale)) object.scale.fromArray(saved.scale);
+            object.userData.dimensions = Object.assign({}, object.userData.dimensions || {}, saved.dimensions || {});
+            object.userData.baseDimensions = Object.assign({}, object.userData.dimensions, saved.baseDimensions || {});
+            sceneApi.scene.add(object);
+            enforceFloorClearance(object);
+            count += 1;
+          });
+        }
+        if (data && data.view && typeof sceneApi.setViewState === "function") {
+          sceneApi.setViewState(data.view);
+        }
+        if (data && data.editor) {
+          if (data.editor.manualMode === "move" || data.editor.manualMode === "scale") {
+            manualMode = data.editor.manualMode;
+            properties.querySelectorAll("[data-manual-mode]").forEach(function (button) {
+              button.setAttribute("aria-pressed", String(button.getAttribute("data-manual-mode") === manualMode));
+            });
+          }
+          if (typeof data.editor.snapEnabled === "boolean") {
+            snapEnabled = data.editor.snapEnabled;
+            snapToggle.setAttribute("aria-pressed", String(snapEnabled));
+            snapToggle.textContent = snapEnabled ? "הצמדה פעילה" : "הצמדה כבויה";
+          }
+          if (Number.isFinite(data.editor.manualStep) && data.editor.manualStep > 0) {
+            manualStep = data.editor.manualStep;
+            controlDock.querySelectorAll("[data-step]").forEach(function (button) {
+              button.setAttribute("aria-pressed", String(Number(button.dataset.step) === manualStep));
+            });
+          }
+          if (Array.isArray(data.editor.activeAxes)) {
+            activeAxes.clear();
+            data.editor.activeAxes.forEach(function (axis) {
+              if (axis === "x" || axis === "y" || axis === "z") activeAxes.add(axis);
+            });
+            properties.querySelectorAll("[data-manual-axis]").forEach(function (button) {
+              button.setAttribute("aria-pressed", String(activeAxes.has(button.getAttribute("data-manual-axis"))));
+            });
+          }
+        }
+        storageReady = true;
+        status.textContent = data ? "הפרויקט המקומי נטען בהצלחה." : "השמירה המקומית מוכנה.";
+      } catch (error) {
+        storageReady = true;
+        status.textContent = "לא ניתן לטעון שמירה מקומית: " + (error.message || "שגיאה");
+        console.error("Local project restore failed:", error);
+      }
+    }
+
+    canvas.addEventListener("simulation:viewchange", scheduleSave);
+    window.addEventListener("pagehide", persistNow);
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") persistNow();
+    });
     let snapEnabled = true;
     const SNAP_GRID = 0.25;
     const SNAP_DISTANCE = 0.45;
@@ -215,6 +353,7 @@
       snapToggle.setAttribute("aria-pressed", String(snapEnabled));
       snapToggle.textContent = snapEnabled ? "הצמדה פעילה" : "הצמדה כבויה";
       dockStatus.textContent = snapEnabled ? "הצמדה לרשת ולנקודות חיבור הופעלה." : "הצמדה כבויה; תנועה חופשית.";
+      scheduleSave();
     });
 
     function refreshManualDock() {
@@ -245,6 +384,7 @@
       updateGizmo();
       refreshManualDock();
       dockStatus.textContent = message;
+      scheduleSave();
     }
     controlDock.querySelectorAll("[data-move]").forEach(function (button) {
       button.addEventListener("click", function () {
@@ -280,6 +420,7 @@
           item.setAttribute("aria-pressed", String(item === button));
         });
         dockStatus.textContent = "דיוק התנועה עודכן.";
+        scheduleSave();
       });
     });
     controlDock.querySelectorAll("[data-scale]").forEach(function (button) {
@@ -507,6 +648,7 @@
       manualStatus.textContent = snapMessage;
       updateProperties();
       refreshManualDock();
+      scheduleSave();
     }
     canvas.addEventListener("pointerdown", onTransformDown, true);
     canvas.addEventListener("pointermove", onTransformMove, true);
@@ -565,6 +707,7 @@
       disposeComponent(object);
       status.textContent = (object.userData.displayName || "הרכיב") + " נמחק מהסצנה.";
       showLibrary(true);
+      scheduleSave();
     }
 
     deleteButton.addEventListener("click", deleteSelectedComponent);
@@ -610,6 +753,7 @@
         enforceFloorClearance(object);
         status.textContent = object.userData.displayName + " נוסף לסצנה.";
         selectObject(object);
+        scheduleSave();
       });
     });
 
@@ -649,6 +793,7 @@
         enforceFloorClearance(selected);
         if (selectionBox) selectionBox.update();
         updateGizmo();
+        scheduleSave();
       });
     });
     properties.querySelector('[data-rotation="y"]').addEventListener("change", function (event) {
@@ -658,6 +803,7 @@
       selected.rotation.y = THREE.MathUtils.degToRad(value % 360);
       if (selectionBox) selectionBox.update();
       updateGizmo();
+      scheduleSave();
     });    
     properties.addEventListener("change", function (event) {
       const input = event.target.closest("[data-dimension]");
@@ -679,6 +825,7 @@
       updateProperties();
       if (selectionBox) selectionBox.update();
       updateGizmo();
+      scheduleSave();
     });
 
     const originalRender = sceneApi.renderer.render.bind(sceneApi.renderer);
@@ -689,6 +836,8 @@
       if (gizmo) updateGizmo();
       return originalRender(scene, camera);
     };
+
+    restoreLocalProject();
   }
 
   window.SimulationComponents = { catalog: CATALOG, initialize: initialize };
