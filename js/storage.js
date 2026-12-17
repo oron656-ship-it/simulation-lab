@@ -75,7 +75,7 @@
   }
 
   async function saveProject(options) {
-    if (!options || !options.id || !options.data || typeof options.data !== "object") {
+    if (!options || !options.id || options.data === null || typeof options.data !== "object") {
       throw new TypeError("saveProject דורשת id ונתוני פרויקט.");
     }
 
@@ -84,6 +84,7 @@
       options.createVersion ? [PROJECTS_STORE, VERSIONS_STORE] : [PROJECTS_STORE],
       "readwrite"
     );
+    const done = transactionDone(transaction);
     const projects = transaction.objectStore(PROJECTS_STORE);
     const existing = await requestResult(projects.get(String(options.id)));
     const now = new Date().toISOString();
@@ -110,23 +111,25 @@
       });
     }
 
-    await transactionDone(transaction);
+    await done;
     return { id: record.id, name: record.name, updatedAt: record.updatedAt };
   }
 
   async function loadProject(projectId) {
     const db = await openDatabase();
     const transaction = db.transaction(PROJECTS_STORE, "readonly");
+    const done = transactionDone(transaction);
     const record = await requestResult(transaction.objectStore(PROJECTS_STORE).get(String(projectId)));
-    await transactionDone(transaction);
+    await done;
     return record || null;
   }
 
   async function listProjects() {
     const db = await openDatabase();
     const transaction = db.transaction(PROJECTS_STORE, "readonly");
+    const done = transactionDone(transaction);
     const records = await requestResult(transaction.objectStore(PROJECTS_STORE).getAll());
-    await transactionDone(transaction);
+    await done;
     return records.sort(function (a, b) {
       return String(b.updatedAt).localeCompare(String(a.updatedAt));
     }).map(function (record) {
@@ -143,9 +146,10 @@
   async function listVersions(projectId) {
     const db = await openDatabase();
     const transaction = db.transaction(VERSIONS_STORE, "readonly");
+    const done = transactionDone(transaction);
     const index = transaction.objectStore(VERSIONS_STORE).index("projectId");
     const records = await requestResult(index.getAll(String(projectId)));
-    await transactionDone(transaction);
+    await done;
     return records.sort(function (a, b) {
       return String(b.createdAt).localeCompare(String(a.createdAt));
     }).map(function (record) {
@@ -162,6 +166,7 @@
   async function restoreVersion(projectId, versionId) {
     const db = await openDatabase();
     const transaction = db.transaction([PROJECTS_STORE, VERSIONS_STORE], "readwrite");
+    const done = transactionDone(transaction);
     const projects = transaction.objectStore(PROJECTS_STORE);
     const versions = transaction.objectStore(VERSIONS_STORE);
     const current = await requestResult(projects.get(String(projectId)));
@@ -194,13 +199,14 @@
       schemaVersion: selectedVersion.schemaVersion || 1
     });
 
-    await transactionDone(transaction);
+    await done;
     return { id: String(projectId), updatedAt: now };
   }
 
   async function deleteProject(projectId) {
     const db = await openDatabase();
     const transaction = db.transaction([PROJECTS_STORE, VERSIONS_STORE], "readwrite");
+    const done = transactionDone(transaction);
     transaction.objectStore(PROJECTS_STORE).delete(String(projectId));
     const index = transaction.objectStore(VERSIONS_STORE).index("projectId");
     const request = index.openCursor(IDBKeyRange.only(String(projectId)));
@@ -211,7 +217,7 @@
         cursor.continue();
       }
     };
-    await transactionDone(transaction);
+    await done;
   }
 
   async function getStorageStatus() {
