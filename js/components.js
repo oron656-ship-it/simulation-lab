@@ -148,6 +148,7 @@
         manualStatus.textContent = manualMode === "move" ?
           "מצב הזזה: גרור כדור צבעוני לאורך הציר הרצוי." :
           "מצב שינוי גודל: גרור קובייה צבעונית בקצה הציר.";
+        scheduleSave();
       });
     });
     properties.querySelectorAll("[data-manual-axis]").forEach(function (button) {
@@ -159,6 +160,7 @@
         manualStatus.textContent = activeAxes.size ?
           "צירים פעילים: " + Array.from(activeAxes).map(function (a) { return a.toUpperCase(); }).join(", ") :
           "לא נבחר ציר. בחר לפחות ציר אחד.";
+        scheduleSave();
       });
     });
 
@@ -193,7 +195,13 @@
         dataVersion: 1,
         savedAt: new Date().toISOString(),
         components: components,
-        view: typeof sceneApi.getViewState === "function" ? sceneApi.getViewState() : null
+        view: typeof sceneApi.getViewState === "function" ? sceneApi.getViewState() : null,
+        editor: {
+          manualMode: manualMode,
+          snapEnabled: snapEnabled,
+          manualStep: manualStep,
+          activeAxes: Array.from(activeAxes)
+        }
       };
     }
 
@@ -256,6 +264,34 @@
         if (data && data.view && typeof sceneApi.setViewState === "function") {
           sceneApi.setViewState(data.view);
         }
+        if (data && data.editor) {
+          if (data.editor.manualMode === "move" || data.editor.manualMode === "scale") {
+            manualMode = data.editor.manualMode;
+            properties.querySelectorAll("[data-manual-mode]").forEach(function (button) {
+              button.setAttribute("aria-pressed", String(button.getAttribute("data-manual-mode") === manualMode));
+            });
+          }
+          if (typeof data.editor.snapEnabled === "boolean") {
+            snapEnabled = data.editor.snapEnabled;
+            snapToggle.setAttribute("aria-pressed", String(snapEnabled));
+            snapToggle.textContent = snapEnabled ? "הצמדה פעילה" : "הצמדה כבויה";
+          }
+          if (Number.isFinite(data.editor.manualStep) && data.editor.manualStep > 0) {
+            manualStep = data.editor.manualStep;
+            controlDock.querySelectorAll("[data-step]").forEach(function (button) {
+              button.setAttribute("aria-pressed", String(Number(button.dataset.step) === manualStep));
+            });
+          }
+          if (Array.isArray(data.editor.activeAxes)) {
+            activeAxes.clear();
+            data.editor.activeAxes.forEach(function (axis) {
+              if (axis === "x" || axis === "y" || axis === "z") activeAxes.add(axis);
+            });
+            properties.querySelectorAll("[data-manual-axis]").forEach(function (button) {
+              button.setAttribute("aria-pressed", String(activeAxes.has(button.getAttribute("data-manual-axis"))));
+            });
+          }
+        }
         storageReady = true;
         status.textContent = data ? "הפרויקט המקומי נטען בהצלחה." : "השמירה המקומית מוכנה.";
       } catch (error) {
@@ -317,6 +353,7 @@
       snapToggle.setAttribute("aria-pressed", String(snapEnabled));
       snapToggle.textContent = snapEnabled ? "הצמדה פעילה" : "הצמדה כבויה";
       dockStatus.textContent = snapEnabled ? "הצמדה לרשת ולנקודות חיבור הופעלה." : "הצמדה כבויה; תנועה חופשית.";
+      scheduleSave();
     });
 
     function refreshManualDock() {
@@ -383,6 +420,7 @@
           item.setAttribute("aria-pressed", String(item === button));
         });
         dockStatus.textContent = "דיוק התנועה עודכן.";
+        scheduleSave();
       });
     });
     controlDock.querySelectorAll("[data-scale]").forEach(function (button) {
