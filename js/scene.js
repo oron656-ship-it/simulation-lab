@@ -1,5 +1,5 @@
 /* Simulation Lab - Scene Engine
-   Restored complete scene module. Camera stays above the floor. */
+   Restored complete scene module. Gesture lock keeps pinch-zoom from rotating the camera. */
 (function () {
   "use strict";
 
@@ -12,7 +12,7 @@
     }
 
     // Camera limits: stay above the floor and never flip over the top.
-    const MIN_PHI = 0.2;                     // closest to the top view
+    const MIN_PHI = 0.25;                    // closest to the top view
     const MAX_PHI = Math.PI / 2 - 0.05;      // just above the horizon, never below the floor
     const MIN_RADIUS = 2;
     const MAX_RADIUS = 14;
@@ -88,7 +88,10 @@
     let rotating = true;
     let running = true;
     let lastTime = 0;
+
+    // Gesture state. "pinch" locks rotation until every finger is lifted.
     const pointers = new Map();
+    let gestureMode = "none";                // "none" | "rotate" | "pinch" | "locked"
     let previousX = 0;
     let previousY = 0;
     let previousDistance = 0;
@@ -116,14 +119,24 @@
       renderer.setSize(width, height, false);
     }
 
+    function twoPointerDistance() {
+      const p = Array.from(pointers.values());
+      return Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+    }
+
     function onPointerDown(event) {
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
       if (pointers.size === 1) {
+        gestureMode = "rotate";
         previousX = event.clientX;
         previousY = event.clientY;
       } else if (pointers.size === 2) {
-        const p = Array.from(pointers.values());
-        previousDistance = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+        // Second finger down: switch to pinch and stop any rotation.
+        gestureMode = "pinch";
+        previousDistance = twoPointerDistance();
+      } else {
+        gestureMode = "locked";
       }
       try { canvas.setPointerCapture(event.pointerId); } catch (error) {}
     }
@@ -134,28 +147,34 @@
       if (!pointers.has(event.pointerId)) return;
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 
-      if (pointers.size === 1) {
+      if (gestureMode === "rotate" && pointers.size === 1) {
         theta -= (event.clientX - previousX) * 0.008;
         phi -= (event.clientY - previousY) * 0.008;
         previousX = event.clientX;
         previousY = event.clientY;
         updateCamera();
-      } else if (pointers.size === 2) {
-        const p = Array.from(pointers.values());
-        const distance = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+      } else if (gestureMode === "pinch" && pointers.size === 2) {
+        const distance = twoPointerDistance();
         if (previousDistance > 0 && distance > 0) {
           radius *= previousDistance / distance;
           updateCamera();
         }
         previousDistance = distance;
       }
+      // "locked" and "none" modes ignore movement entirely.
     }
 
     function onPointerUp(event) {
       pointers.delete(event.pointerId);
       previousDistance = 0;
-      // If one finger remains after a pinch, reset its start point so the camera does not jump.
-      if (pointers.size === 1) {
+
+      if (pointers.size === 0) {
+        gestureMode = "none";
+      } else if (gestureMode === "pinch" || gestureMode === "locked") {
+        // One finger remains after a pinch: do not rotate until all fingers are lifted.
+        gestureMode = "locked";
+      } else if (pointers.size === 1) {
+        gestureMode = "rotate";
         const remaining = Array.from(pointers.values())[0];
         previousX = remaining.x;
         previousY = remaining.y;
