@@ -1,5 +1,5 @@
 /* Simulation Lab - Scene Engine
-   Restored complete scene module. Gesture lock keeps pinch-zoom from rotating the camera. */
+   Restored complete scene module. Includes a temporary on-screen camera readout for debugging. */
 (function () {
   "use strict";
 
@@ -36,6 +36,14 @@
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     workspace.prepend(canvas);
+
+    // ---- TEMPORARY DEBUG READOUT (remove after the bug is found) ----
+    const debugLabel = document.createElement("div");
+    debugLabel.id = "camera-debug";
+    debugLabel.style.cssText =
+      "position:absolute;top:8px;left:8px;z-index:2000;pointer-events:none;" +
+      "font:12px/1.4 monospace;color:#7CFC00;background:rgba(0,0,0,.55);padding:4px 6px;border-radius:6px;";
+    workspace.appendChild(debugLabel);
 
     const hemisphere = new THREE.HemisphereLight(0xffffff, 0x9aa7b2, 1.65);
     scene.add(hemisphere);
@@ -132,7 +140,6 @@
         previousX = event.clientX;
         previousY = event.clientY;
       } else if (pointers.size === 2) {
-        // Second finger down: switch to pinch and stop any rotation.
         gestureMode = "pinch";
         previousDistance = twoPointerDistance();
       } else {
@@ -161,7 +168,6 @@
         }
         previousDistance = distance;
       }
-      // "locked" and "none" modes ignore movement entirely.
     }
 
     function onPointerUp(event) {
@@ -171,7 +177,6 @@
       if (pointers.size === 0) {
         gestureMode = "none";
       } else if (gestureMode === "pinch" || gestureMode === "locked") {
-        // One finger remains after a pinch: do not rotate until all fingers are lifted.
         gestureMode = "locked";
       } else if (pointers.size === 1) {
         gestureMode = "rotate";
@@ -215,9 +220,17 @@
       const delta = lastTime ? Math.min((time - lastTime) / 1000, 0.05) : 0;
       lastTime = time;
       if (rotating) {
-        // Keep the cube upright: rotate only around the vertical Y axis.
         cube.rotation.y += delta * 0.55;
       }
+
+      // Debug readout: angle from vertical (0 = straight down, 90 = horizon), radius, camera height, gesture mode.
+      debugLabel.textContent =
+        "phi " + (phi * 180 / Math.PI).toFixed(1) + "°  " +
+        "r " + radius.toFixed(2) + "  " +
+        "y " + camera.position.y.toFixed(2) + "  " +
+        "mode " + gestureMode + "  " +
+        "fingers " + pointers.size;
+
       renderer.render(scene, camera);
     }
 
@@ -246,6 +259,7 @@
         axes.userData.dispose();
         renderer.dispose();
         if (canvas.parentNode === workspace) workspace.removeChild(canvas);
+        if (debugLabel.parentNode === workspace) workspace.removeChild(debugLabel);
       }
     };
   }
