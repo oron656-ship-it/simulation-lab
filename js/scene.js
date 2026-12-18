@@ -1,5 +1,5 @@
 /* Simulation Lab - Scene Engine
-   Restored complete scene module. */
+   Restored complete scene module. Camera stays above the floor. */
 (function () {
   "use strict";
 
@@ -10,6 +10,13 @@
     if (!window.SimulationAxes || typeof window.SimulationAxes.create !== "function") {
       throw new Error("js/axes.js לא נטען לפני js/scene.js");
     }
+
+    // Camera limits: stay above the floor and never flip over the top.
+    const MIN_PHI = 0.2;                     // closest to the top view
+    const MAX_PHI = Math.PI / 2 - 0.05;      // just above the horizon, never below the floor
+    const MIN_RADIUS = 2;
+    const MAX_RADIUS = 14;
+    const MIN_CAMERA_HEIGHT = 0.3;           // minimum camera height above the floor
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xc7d0d7);
@@ -87,13 +94,17 @@
     let previousDistance = 0;
 
     function updateCamera() {
-      phi = Math.max(0.15, Math.min(Math.PI - 0.15, phi));
-      radius = Math.max(2, Math.min(14, radius));
-      camera.position.set(
-        target.x + radius * Math.sin(phi) * Math.sin(theta),
-        target.y + radius * Math.cos(phi),
-        target.z + radius * Math.sin(phi) * Math.cos(theta)
-      );
+      phi = Math.max(MIN_PHI, Math.min(MAX_PHI, phi));
+      radius = Math.max(MIN_RADIUS, Math.min(MAX_RADIUS, radius));
+
+      const x = target.x + radius * Math.sin(phi) * Math.sin(theta);
+      let y = target.y + radius * Math.cos(phi);
+      const z = target.z + radius * Math.sin(phi) * Math.cos(theta);
+
+      // Final safety net: never let the camera drop below the floor.
+      if (y < MIN_CAMERA_HEIGHT) y = MIN_CAMERA_HEIGHT;
+
+      camera.position.set(x, y, z);
       camera.lookAt(target);
     }
 
@@ -143,6 +154,12 @@
     function onPointerUp(event) {
       pointers.delete(event.pointerId);
       previousDistance = 0;
+      // If one finger remains after a pinch, reset its start point so the camera does not jump.
+      if (pointers.size === 1) {
+        const remaining = Array.from(pointers.values())[0];
+        previousX = remaining.x;
+        previousY = remaining.y;
+      }
     }
 
     canvas.addEventListener("pointerdown", onPointerDown);
@@ -161,12 +178,9 @@
     if (rotationButton) rotationButton.addEventListener("click", onRotationClick);
 
     const balanceButton = document.getElementById("balance-toggle");
+    // Balance affects only the cube. The camera is not moved.
     function onBalanceClick() {
       cube.rotation.set(0, 0, 0);
-      theta = Math.atan2(initialCamera.x, initialCamera.z);
-      phi = Math.acos(initialCamera.y / initialCamera.length());
-      radius = initialCamera.length();
-      updateCamera();
       if (balanceButton) {
         balanceButton.textContent = "הקובייה מאוזנת";
         window.setTimeout(function () {
