@@ -22,7 +22,7 @@
       '<button type="button" id="app-update-reload">עדכן עכשיו</button>';
     document.body.appendChild(notice);
     notice.querySelector("#app-update-reload").addEventListener("click", function () {
-      window.location.reload();
+      const refreshUrl = new URL(window.location.href);\n      refreshUrl.searchParams.set("app-refresh", String(Date.now()));\n      window.location.replace(refreshUrl.href);
     });
   }
 
