@@ -170,7 +170,7 @@
     let manualMode = "move";
     let snapEnabled = true;
     const SNAP_GRID = 0.25;
-    const SNAP_DISTANCE = 0.45;
+    const SNAP_DISTANCE = 0.18;
     const activeAxes = new Set(["x", "y", "z"]);
     const manualStatus = properties.querySelector("#manual-transform-status");
     let gizmo = null;
@@ -419,7 +419,7 @@
     }
 
     function finalizeSnapping() {
-      if (!snapEnabled || !selected) return "הגרירה הסתיימה.";
+      if (!snapEnabled || !selected) return "הצמדה כבויה — הרכיב נשאר במיקום חופשי.";
       if (snapToNearestPort()) return "הרכיב הוצמד לנקודת חיבור.";
       selected.position.x = Math.round(selected.position.x / SNAP_GRID) * SNAP_GRID;
       selected.position.z = Math.round(selected.position.z / SNAP_GRID) * SNAP_GRID;
@@ -489,7 +489,7 @@
         }
       }
       enforceFloorClearance(selected);
-      if (dragState.mode === "freeMove" || dragState.mode === "move") snapToNearestPort();
+      // Keep movement free while dragging. Snapping is evaluated only once on release.
       updateProperties();
       if (selectionBox) selectionBox.update();
       updateGizmo();
