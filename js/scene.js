@@ -134,8 +134,12 @@
     function savePrefs() {
       try {
         const r = joystick.getBoundingClientRect();
+        const left = parseFloat(joystick.style.left);
+        const top = parseFloat(joystick.style.top);
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
-          visible: !joystick.hidden, left: Math.round(r.left), top: Math.round(r.top),
+          visible: !joystick.hidden,
+          left: Number.isFinite(left) ? Math.round(left) : Math.round(r.left || 12),
+          top: Number.isFinite(top) ? Math.round(top) : Math.round(r.top || 12),
           sensitivity: Number(sensitivity.value)
         }));
       } catch (_) {}
@@ -173,8 +177,12 @@
     moveHandle.addEventListener("pointerup", finishReposition);
     moveHandle.addEventListener("pointercancel", finishReposition);
 
-    let stickPointer = null, stickCenter = null;
-    function resetStick() { knob.style.transform = "translate(0px, 0px)"; stickPointer = null; }
+    let stickPointer = null, stickCenter = null, previousStick = { x: 0, y: 0 };
+    function resetStick() {
+      knob.style.transform = "translate(0px, 0px)";
+      stickPointer = null;
+      previousStick = { x: 0, y: 0 };
+    }
     stickArea.addEventListener("pointerdown", e => {
       if (e.button !== undefined && e.button !== 0) return;
       e.preventDefault(); e.stopPropagation();
@@ -191,11 +199,13 @@
       const len = Math.hypot(dx, dy);
       if (len > max) { dx *= max / len; dy *= max / len; }
       knob.style.transform = "translate(" + dx + "px," + dy + "px)";
+      camera.updateMatrixWorld(true);
       const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).normalize();
       const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1).normalize();
       const strength = Number(sensitivity.value) * 0.00085 * radius;
-      target.addScaledVector(right, -dx * strength);
-      target.addScaledVector(up, dy * strength);
+      target.addScaledVector(right, -(dx - previousStick.x) * strength);
+      target.addScaledVector(up, (dy - previousStick.y) * strength);
+      previousStick = { x: dx, y: dy };
       updateCamera();
     });
     stickArea.addEventListener("pointerup", e => { if (stickPointer === e.pointerId) resetStick(); });
@@ -243,7 +253,9 @@
         if (joystick.parentNode) joystick.parentNode.removeChild(joystick);
         if (showCameraButton.parentNode) showCameraButton.parentNode.removeChild(showCameraButton);
         floor.geometry.dispose(); floor.material.dispose();
-        grid.geometry.dispose(); grid.material.dispose();
+        grid.geometry.dispose();
+        if (Array.isArray(grid.material)) grid.material.forEach(function (m) { m.dispose(); });
+        else grid.material.dispose();
         axes.userData.dispose();
         renderer.dispose();
         if (canvas.parentNode === workspace) workspace.removeChild(canvas);
