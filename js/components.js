@@ -30,8 +30,17 @@
       part(new THREE.CylinderGeometry(0.62, 0.62, 1.65, 40, 1, false), metal, 0, 0.95, 0);
       part(new THREE.CylinderGeometry(0.62, 0.62, 0.08, 40), accent, 0, 1.79, 0);
       part(new THREE.CylinderGeometry(0.62, 0.62, 0.08, 40), dark, 0, 0.11, 0);
-      // The tank is created without the lower support/stand.
-      // Its measured height includes only the tank body and end caps.
+      // Four dark support posts hold the tank above the floor.
+      [-0.44, 0.44].forEach(function (x) {
+        [-0.44, 0.44].forEach(function (z) {
+          part(new THREE.BoxGeometry(0.095, 0.72, 0.095), dark, x, 0.32, z);
+        });
+      });
+      // The outlet runs rearward through the clear center gap between the posts.
+      part(new THREE.CylinderGeometry(0.075, 0.075, 0.18, 20), metal, 0, 0.015, 0);
+      const rearOutlet = part(new THREE.CylinderGeometry(0.055, 0.055, 1.12, 20), metal, 0, 0.015, -0.58);
+      rearOutlet.rotation.x = Math.PI / 2;
+      part(new THREE.CylinderGeometry(0.085, 0.085, 0.09, 20), accent, 0, 0.015, -1.12).rotation.x = Math.PI / 2;
       group.userData.dimensions = { diameter: 1.24, height: 1.76, unit: "m" };
     } else if (type === "pipe") {
       part(new THREE.CylinderGeometry(0.13, 0.13, 2, 24), metal, 0, 0.18, 0).rotation.z = Math.PI / 2;
@@ -170,7 +179,7 @@
     let manualMode = "move";
     let snapEnabled = true;
     const SNAP_GRID = 0.25;
-    const SNAP_DISTANCE = 0.45;
+    const SNAP_DISTANCE = 0.18;
     const activeAxes = new Set(["x", "y", "z"]);
     const manualStatus = properties.querySelector("#manual-transform-status");
     let gizmo = null;
@@ -419,7 +428,7 @@
     }
 
     function finalizeSnapping() {
-      if (!snapEnabled || !selected) return "הגרירה הסתיימה.";
+      if (!snapEnabled || !selected) return "הצמדה כבויה — הרכיב נשאר במיקום חופשי.";
       if (snapToNearestPort()) return "הרכיב הוצמד לנקודת חיבור.";
       selected.position.x = Math.round(selected.position.x / SNAP_GRID) * SNAP_GRID;
       selected.position.z = Math.round(selected.position.z / SNAP_GRID) * SNAP_GRID;
@@ -489,7 +498,7 @@
         }
       }
       enforceFloorClearance(selected);
-      if (dragState.mode === "freeMove" || dragState.mode === "move") snapToNearestPort();
+      // Keep movement free while dragging. Snapping is evaluated only once on release.
       updateProperties();
       if (selectionBox) selectionBox.update();
       updateGizmo();

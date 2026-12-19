@@ -1,5 +1,4 @@
-/* Simulation Lab - Scene Engine
-   Restored complete scene module. Includes a temporary on-screen camera readout for debugging. */
+/* Simulation Lab camera and WebGL scene. */
 (function () {
   "use strict";
 
@@ -11,25 +10,20 @@
       throw new Error("js/axes.js לא נטען לפני js/scene.js");
     }
 
-    // Camera limits: stay above the floor and never flip over the top.
-    const MIN_PHI = 0.25;                    // closest to the top view
-    const MAX_PHI = Math.PI / 2 - 0.05;      // just above the horizon, never below the floor
-    const MIN_RADIUS = 2;
-    const MAX_RADIUS = 14;
-    const MIN_CAMERA_HEIGHT = 0.3;           // minimum camera height above the floor
-
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xc7d0d7);
-    scene.fog = new THREE.Fog(0xc7d0d7, 18, 42);
-
-    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
-    const initialCamera = new THREE.Vector3(3, 3, 5);
-    camera.position.copy(initialCamera);
-    camera.lookAt(0, 0, 0);
+    scene.fog = new THREE.Fog(0xc7d0d7, 45, 110);
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 250);
+    const target = new THREE.Vector3(0, 0, 0);
+    let radius = 9;
+    let theta = Math.PI / 4;
+    let phi = 0.92;
+    const MIN_RADIUS = 1.25, MAX_RADIUS = 80;
+    const MIN_PHI = 0.12, MAX_PHI = Math.PI / 2 - 0.025;
 
     const canvas = document.createElement("canvas");
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
@@ -37,232 +31,236 @@
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     workspace.prepend(canvas);
 
-    // ---- TEMPORARY DEBUG READOUT (remove after the bug is found) ----
-    const debugLabel = document.createElement("div");
-    debugLabel.id = "camera-debug";
-    debugLabel.style.cssText =
-      "position:absolute;top:8px;left:8px;z-index:2000;pointer-events:none;" +
-      "font:12px/1.4 monospace;color:#7CFC00;background:rgba(0,0,0,.55);padding:4px 6px;border-radius:6px;";
-    workspace.appendChild(debugLabel);
-
-    const hemisphere = new THREE.HemisphereLight(0xffffff, 0x9aa7b2, 1.65);
-    scene.add(hemisphere);
-    const ambient = new THREE.AmbientLight(0xffffff, 0.45);
-    scene.add(ambient);
-    const light = new THREE.DirectionalLight(0xffffff, 2.4);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x9aa7b2, 1.65));
+    scene.add(new THREE.AmbientLight(0xffffff, 0.45));
+    const light = new THREE.DirectionalLight(0xffffff, 2.1);
     light.position.set(5, 9, 6);
     light.castShadow = true;
     light.shadow.mapSize.set(1024, 1024);
     light.shadow.camera.near = 0.5;
-    light.shadow.camera.far = 30;
-    light.shadow.bias = -0.0002;
+    light.shadow.camera.far = 45;
     scene.add(light);
-    const fillLight = new THREE.DirectionalLight(0xd7e9ff, 0.8);
-    fillLight.position.set(-6, 4, -4);
-    scene.add(fillLight);
+    const fill = new THREE.DirectionalLight(0xd7e9ff, 0.8);
+    fill.position.set(-6, 4, -4);
+    scene.add(fill);
 
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(200, 200),
-      new THREE.MeshStandardMaterial({ color: 0xd5dce1, roughness: 0.96, metalness: 0 })
-    );
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(240, 240),
+      new THREE.MeshStandardMaterial({ color: 0xd5dce1, roughness: 0.96 }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -0.015;
     floor.receiveShadow = true;
     scene.add(floor);
-
-    const grid = new THREE.GridHelper(20, 40, 0x7e8d98, 0xb2bdc5);
+    const grid = new THREE.GridHelper(100, 200, 0x7e8d98, 0xb2bdc5);
     grid.position.y = 0.006;
     scene.add(grid);
-
     const axes = window.SimulationAxes.create(THREE);
     scene.add(axes);
 
-    const geometry = new THREE.BoxGeometry(1, 1, 1);
-    const cubeMaterial = new THREE.MeshStandardMaterial({
-      color: 0x3a8eef,
-      metalness: 0.2,
-      roughness: 0.3
-    });
-    const cube = new THREE.Mesh(geometry, cubeMaterial);
-    cube.castShadow = true;
-    cube.receiveShadow = true;
-    cube.position.y = 0.5;
-    scene.add(cube);
-
-    const target = new THREE.Vector3(0, 0, 0);
-    let radius = initialCamera.length();
-    let theta = Math.atan2(initialCamera.x, initialCamera.z);
-    let phi = Math.acos(initialCamera.y / radius);
-    let rotating = true;
-    let running = true;
-    let lastTime = 0;
-
-    // Gesture state. "pinch" locks rotation until every finger is lifted.
-    const pointers = new Map();
-    let gestureMode = "none";                // "none" | "rotate" | "pinch" | "locked"
-    let previousX = 0;
-    let previousY = 0;
-    let previousDistance = 0;
-
     function updateCamera() {
-      phi = Math.max(MIN_PHI, Math.min(MAX_PHI, phi));
-      radius = Math.max(MIN_RADIUS, Math.min(MAX_RADIUS, radius));
-
-      const x = target.x + radius * Math.sin(phi) * Math.sin(theta);
-      let y = target.y + radius * Math.cos(phi);
-      const z = target.z + radius * Math.sin(phi) * Math.cos(theta);
-
-      // Final safety net: never let the camera drop below the floor.
-      if (y < MIN_CAMERA_HEIGHT) y = MIN_CAMERA_HEIGHT;
-
-      camera.position.set(x, y, z);
+      phi = THREE.MathUtils.clamp(phi, MIN_PHI, MAX_PHI);
+      radius = THREE.MathUtils.clamp(radius, MIN_RADIUS, MAX_RADIUS);
+      camera.position.set(
+        target.x + radius * Math.sin(phi) * Math.sin(theta),
+        target.y + radius * Math.cos(phi),
+        target.z + radius * Math.sin(phi) * Math.cos(theta)
+      );
       camera.lookAt(target);
     }
-
     function resize() {
-      const width = Math.max(1, workspace.clientWidth);
-      const height = Math.max(1, workspace.clientHeight);
-      camera.aspect = width / height;
+      const w = Math.max(1, workspace.clientWidth), h = Math.max(1, workspace.clientHeight);
+      camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setSize(width, height, false);
+      renderer.setSize(w, h, false);
     }
 
-    function twoPointerDistance() {
+    // Canvas gestures: one finger orbits; two fingers zoom.
+    const pointers = new Map();
+    let gesture = "none", prevX = 0, prevY = 0, prevDistance = 0;
+    function distance() {
       const p = Array.from(pointers.values());
-      return Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+      return p.length < 2 ? 0 : Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
     }
-
-    function onPointerDown(event) {
-      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-
+    function pointerDown(e) {
+      if (e.target !== canvas || e.button !== undefined && e.button !== 0) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pointers.size === 1) {
-        gestureMode = "rotate";
-        previousX = event.clientX;
-        previousY = event.clientY;
+        gesture = "orbit"; prevX = e.clientX; prevY = e.clientY;
       } else if (pointers.size === 2) {
-        gestureMode = "pinch";
-        previousDistance = twoPointerDistance();
-      } else {
-        gestureMode = "locked";
-      }
-      try { canvas.setPointerCapture(event.pointerId); } catch (error) {}
+        gesture = "pinch"; prevDistance = distance();
+      } else gesture = "locked";
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
     }
-
-    function onPointerMove(event) {
-      if (window.__simulationComponentDragging) return;
+    function pointerMove(e) {
+      if (!pointers.has(e.pointerId) || window.__simulationComponentDragging) return;
       if (window.SimulationComponents && window.SimulationComponents.isDragging && window.SimulationComponents.isDragging()) return;
-      if (!pointers.has(event.pointerId)) return;
-      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-
-      if (gestureMode === "rotate" && pointers.size === 1) {
-        theta -= (event.clientX - previousX) * 0.008;
-        phi -= (event.clientY - previousY) * 0.008;
-        previousX = event.clientX;
-        previousY = event.clientY;
-        updateCamera();
-      } else if (gestureMode === "pinch" && pointers.size === 2) {
-        const distance = twoPointerDistance();
-        if (previousDistance > 0 && distance > 0) {
-          radius *= previousDistance / distance;
-          updateCamera();
-        }
-        previousDistance = distance;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (gesture === "orbit" && pointers.size === 1) {
+        theta -= (e.clientX - prevX) * 0.007;
+        phi -= (e.clientY - prevY) * 0.007;
+        prevX = e.clientX; prevY = e.clientY; updateCamera();
+      } else if (gesture === "pinch" && pointers.size === 2) {
+        const d = distance();
+        if (d > 0 && prevDistance > 0) radius *= prevDistance / d;
+        prevDistance = d; updateCamera();
       }
     }
-
-    function onPointerUp(event) {
-      pointers.delete(event.pointerId);
-      previousDistance = 0;
-
-      if (pointers.size === 0) {
-        gestureMode = "none";
-      } else if (gestureMode === "pinch" || gestureMode === "locked") {
-        gestureMode = "locked";
-      } else if (pointers.size === 1) {
-        gestureMode = "rotate";
-        const remaining = Array.from(pointers.values())[0];
-        previousX = remaining.x;
-        previousY = remaining.y;
-      }
+    function pointerUp(e) {
+      pointers.delete(e.pointerId);
+      if (!pointers.size) { gesture = "none"; prevDistance = 0; }
+      else if (gesture === "pinch" || gesture === "locked") gesture = "locked";
     }
+    canvas.addEventListener("pointerdown", pointerDown);
+    canvas.addEventListener("pointermove", pointerMove);
+    canvas.addEventListener("pointerup", pointerUp);
+    canvas.addEventListener("pointercancel", pointerUp);
 
-    canvas.addEventListener("pointerdown", onPointerDown);
-    canvas.addEventListener("pointermove", onPointerMove);
-    canvas.addEventListener("pointerup", onPointerUp);
-    canvas.addEventListener("pointercancel", onPointerUp);
-
-    const rotationButton = document.getElementById("rotation-toggle");
-    function onRotationClick() {
-      rotating = !rotating;
-      if (rotationButton) {
-        rotationButton.textContent = rotating ? "עצור סיבוב" : "המשך סיבוב";
-        rotationButton.setAttribute("aria-pressed", String(!rotating));
-      }
+    // Movable pan joystick. Its position and visibility are saved locally.
+    const joystick = document.createElement("section");
+    joystick.id = "camera-joystick";
+    joystick.dir = "rtl";
+    joystick.innerHTML =
+      '<div class="camera-joystick-head"><strong>מצלמה</strong><button type="button" id="camera-joystick-move" aria-label="הזזת הג׳ויסטיק">⠿</button><button type="button" id="camera-joystick-hide">הסתר</button></div>' +
+      '<div class="camera-stick-area"><div class="camera-stick-ring"><div class="camera-stick-knob"></div></div></div>' +
+      '<div class="camera-joystick-footer"><label>רגישות <input id="camera-sensitivity" type="range" min="1" max="10" value="5"></label><button type="button" id="camera-home">איפוס מבט</button><button type="button" id="camera-fit">הצג גריד</button></div>';
+    workspace.appendChild(joystick);
+    const ring = joystick.querySelector(".camera-stick-ring");
+    const knob = joystick.querySelector(".camera-stick-knob");
+    const stickArea = joystick.querySelector(".camera-stick-area");
+    const sensitivity = joystick.querySelector("#camera-sensitivity");
+    const STORAGE_KEY = "simulation-lab-camera-controls-v1";
+    let prefs = { visible: true, left: null, top: null, sensitivity: 5 };
+    try { prefs = Object.assign(prefs, JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}")); } catch (_) {}
+    sensitivity.value = String(THREE.MathUtils.clamp(Number(prefs.sensitivity) || 5, 1, 10));
+    function savePrefs() {
+      try {
+        const r = joystick.getBoundingClientRect();
+        const left = parseFloat(joystick.style.left);
+        const top = parseFloat(joystick.style.top);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          visible: !joystick.hidden,
+          left: Number.isFinite(left) ? Math.round(left) : Math.round(r.left || 12),
+          top: Number.isFinite(top) ? Math.round(top) : Math.round(r.top || 12),
+          sensitivity: Number(sensitivity.value)
+        }));
+      } catch (_) {}
     }
-    if (rotationButton) rotationButton.addEventListener("click", onRotationClick);
-
-    const balanceButton = document.getElementById("balance-toggle");
-    // Balance affects only the cube. The camera is not moved.
-    function onBalanceClick() {
-      cube.rotation.set(0, 0, 0);
-      if (balanceButton) {
-        balanceButton.textContent = "הקובייה מאוזנת";
-        window.setTimeout(function () {
-          balanceButton.textContent = "איזון הקובייה";
-        }, 1200);
+    function placeJoystick() {
+      if (Number.isFinite(prefs.left) && Number.isFinite(prefs.top)) {
+        const maxLeft = Math.max(8, workspace.clientWidth - joystick.offsetWidth - 8);
+        const maxTop = Math.max(8, workspace.clientHeight - joystick.offsetHeight - 90);
+        joystick.style.left = THREE.MathUtils.clamp(prefs.left, 8, maxLeft) + "px";
+        joystick.style.top = THREE.MathUtils.clamp(prefs.top, 8, maxTop) + "px";
+        joystick.style.right = "auto"; joystick.style.bottom = "auto";
       }
+      joystick.hidden = prefs.visible === false;
     }
-    if (balanceButton) balanceButton.addEventListener("click", onBalanceClick);
+    requestAnimationFrame(placeJoystick);
+    const moveHandle = joystick.querySelector("#camera-joystick-move");
+    let reposition = null;
+    moveHandle.addEventListener("pointerdown", e => {
+      e.preventDefault(); e.stopPropagation();
+      const r = joystick.getBoundingClientRect();
+      reposition = { id: e.pointerId, x: e.clientX, y: e.clientY, left: r.left, top: r.top };
+      moveHandle.setPointerCapture(e.pointerId);
+    });
+    moveHandle.addEventListener("pointermove", e => {
+      if (!reposition || reposition.id !== e.pointerId) return;
+      const left = THREE.MathUtils.clamp(reposition.left + e.clientX - reposition.x, 4, workspace.clientWidth - joystick.offsetWidth - 4);
+      const top = THREE.MathUtils.clamp(reposition.top + e.clientY - reposition.y, 4, workspace.clientHeight - joystick.offsetHeight - 80);
+      joystick.style.left = left + "px"; joystick.style.top = top + "px";
+      joystick.style.right = "auto"; joystick.style.bottom = "auto";
+    });
+    function finishReposition(e) {
+      if (!reposition || reposition.id !== e.pointerId) return;
+      reposition = null; savePrefs();
+    }
+    moveHandle.addEventListener("pointerup", finishReposition);
+    moveHandle.addEventListener("pointercancel", finishReposition);
 
-    function animate(time) {
+    let stickPointer = null, stickCenter = null, previousStick = { x: 0, y: 0 };
+    function resetStick() {
+      knob.style.transform = "translate(0px, 0px)";
+      stickPointer = null;
+      previousStick = { x: 0, y: 0 };
+    }
+    stickArea.addEventListener("pointerdown", e => {
+      if (e.button !== undefined && e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      const r = ring.getBoundingClientRect();
+      stickCenter = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      stickPointer = e.pointerId;
+      try { stickArea.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+    stickArea.addEventListener("pointermove", e => {
+      if (stickPointer !== e.pointerId) return;
+      const r = ring.getBoundingClientRect();
+      const max = r.width * 0.34;
+      let dx = e.clientX - stickCenter.x, dy = e.clientY - stickCenter.y;
+      const len = Math.hypot(dx, dy);
+      if (len > max) { dx *= max / len; dy *= max / len; }
+      knob.style.transform = "translate(" + dx + "px," + dy + "px)";
+      camera.updateMatrixWorld(true);
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+      const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+      const strength = Number(sensitivity.value) * 0.00085 * radius;
+      target.addScaledVector(right, -(dx - previousStick.x) * strength);
+      target.addScaledVector(up, (dy - previousStick.y) * strength);
+      previousStick = { x: dx, y: dy };
+      updateCamera();
+    });
+    stickArea.addEventListener("pointerup", e => { if (stickPointer === e.pointerId) resetStick(); });
+    stickArea.addEventListener("pointercancel", e => { if (stickPointer === e.pointerId) resetStick(); });
+
+    joystick.querySelector("#camera-joystick-hide").addEventListener("click", () => {
+      joystick.hidden = true; savePrefs(); showCameraButton.hidden = false;
+    });
+    const showCameraButton = document.createElement("button");
+    showCameraButton.id = "camera-joystick-show";
+    showCameraButton.type = "button";
+    showCameraButton.textContent = "מצלמה";
+    showCameraButton.hidden = prefs.visible !== false;
+    workspace.appendChild(showCameraButton);
+    showCameraButton.addEventListener("click", () => {
+      joystick.hidden = false; showCameraButton.hidden = true; savePrefs();
+    });
+    sensitivity.addEventListener("change", savePrefs);
+    joystick.querySelector("#camera-home").addEventListener("click", () => {
+      target.set(0, 0, 0); theta = Math.PI / 4; phi = 0.92; radius = 9; updateCamera();
+    });
+    joystick.querySelector("#camera-fit").addEventListener("click", () => {
+      target.set(0, 0, 0); theta = Math.PI / 4; phi = 0.92; radius = 24; updateCamera();
+    });
+
+    function animate() {
       if (!running) return;
-      window.requestAnimationFrame(animate);
-      const delta = lastTime ? Math.min((time - lastTime) / 1000, 0.05) : 0;
-      lastTime = time;
-      if (rotating) {
-        cube.rotation.y += delta * 0.55;
-      }
-
-      // Debug readout: angle from vertical (0 = straight down, 90 = horizon), radius, camera height, gesture mode.
-      debugLabel.textContent =
-        "phi " + (phi * 180 / Math.PI).toFixed(1) + "°  " +
-        "r " + radius.toFixed(2) + "  " +
-        "y " + camera.position.y.toFixed(2) + "  " +
-        "mode " + gestureMode + "  " +
-        "fingers " + pointers.size;
-
       renderer.render(scene, camera);
+      requestAnimationFrame(animate);
     }
-
-    resize();
-    updateCamera();
+    let running = true;
+    resize(); updateCamera();
     window.addEventListener("resize", resize);
-    window.requestAnimationFrame(animate);
+    requestAnimationFrame(animate);
 
     return {
-      scene: scene,
-      camera: camera,
-      renderer: renderer,
-      cube: cube,
-      axes: axes,
+      scene, camera, renderer, axes,
       dispose: function () {
         running = false;
         window.removeEventListener("resize", resize);
-        canvas.removeEventListener("pointerdown", onPointerDown);
-        canvas.removeEventListener("pointermove", onPointerMove);
-        canvas.removeEventListener("pointerup", onPointerUp);
-        canvas.removeEventListener("pointercancel", onPointerUp);
-        if (rotationButton) rotationButton.removeEventListener("click", onRotationClick);
-        if (balanceButton) balanceButton.removeEventListener("click", onBalanceClick);
-        geometry.dispose();
-        cubeMaterial.dispose();
+        canvas.removeEventListener("pointerdown", pointerDown);
+        canvas.removeEventListener("pointermove", pointerMove);
+        canvas.removeEventListener("pointerup", pointerUp);
+        canvas.removeEventListener("pointercancel", pointerUp);
+        if (joystick.parentNode) joystick.parentNode.removeChild(joystick);
+        if (showCameraButton.parentNode) showCameraButton.parentNode.removeChild(showCameraButton);
+        floor.geometry.dispose(); floor.material.dispose();
+        grid.geometry.dispose();
+        if (Array.isArray(grid.material)) grid.material.forEach(function (m) { m.dispose(); });
+        else grid.material.dispose();
         axes.userData.dispose();
         renderer.dispose();
         if (canvas.parentNode === workspace) workspace.removeChild(canvas);
-        if (debugLabel.parentNode === workspace) workspace.removeChild(debugLabel);
       }
     };
   }
-
   window.SimulationScene = { create: createScene };
 })();

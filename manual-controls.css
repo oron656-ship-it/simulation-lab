@@ -152,3 +152,28 @@
   line-height: 1.25;
   -webkit-text-size-adjust: 100%;
 }
+
+/* Movable camera joystick and touch-safe controls */
+#camera-joystick, #camera-joystick-show {
+  position:absolute; z-index:45; left:12px; top:calc(env(safe-area-inset-top,0px) + 12px);
+  color:#eef6ff; background:rgba(10,18,28,.94); border:1px solid #45617d;
+  border-radius:15px; box-shadow:0 8px 24px rgba(0,0,0,.3); touch-action:manipulation;
+}
+#camera-joystick { width:190px; padding:9px; }
+#camera-joystick[hidden], #camera-joystick-show[hidden] { display:none!important; }
+.camera-joystick-head,.camera-joystick-footer { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.camera-joystick-head { font-size:13px; margin-bottom:5px; }
+.camera-joystick-head button,.camera-joystick-footer button {
+  color:#eef6ff; background:#20364c; border:1px solid #49647e; border-radius:8px;
+  padding:6px 8px; font:inherit; font-size:12px; touch-action:manipulation;
+}
+#camera-joystick-move { touch-action:none!important; }
+.camera-stick-area { height:112px; display:grid; place-items:center; touch-action:none; }
+.camera-stick-ring { width:100px; height:100px; border-radius:50%; border:2px solid #68839e;
+  background:radial-gradient(circle,#263d55 0%,#142333 72%); display:grid; place-items:center; }
+.camera-stick-knob { width:40px; height:40px; border-radius:50%; background:linear-gradient(145deg,#78c7ff,#23649b);
+  border:2px solid #d4edff; box-shadow:0 3px 9px #0008; pointer-events:none; }
+.camera-joystick-footer { flex-wrap:wrap; font-size:11px; }
+.camera-joystick-footer label { display:flex; align-items:center; gap:3px; }
+.camera-joystick-footer input { width:66px; }
+#camera-joystick-show { padding:10px 14px; top:calc(env(safe-area-inset-top,0px) + 12px); }
