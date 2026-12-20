@@ -13,6 +13,7 @@
     const group = new THREE.Group();
     group.userData.componentType = type;
     group.userData.transformSpace = "local";
+    group.userData.snapEnabled = true;
     group.userData.componentId = type + "-" + Date.now() + "-" + Math.floor(Math.random() * 10000);
     const metal = new THREE.MeshStandardMaterial({ color: 0x8296a8, metalness: 0.62, roughness: 0.34 });
     const accent = new THREE.MeshStandardMaterial({ color: 0x278bd2, metalness: 0.35, roughness: 0.4 });
@@ -261,7 +262,8 @@
           scale: object.scale.toArray(),
           dimensions: Object.assign({}, object.userData.dimensions || {}),
           baseDimensions: Object.assign({}, object.userData.baseDimensions || object.userData.dimensions || {}),
-          transformSpace: object.userData.transformSpace === "global" ? "global" : "local"
+          transformSpace: object.userData.transformSpace === "global" ? "global" : "local",
+          snapEnabled: object.userData.snapEnabled !== false
         });
       });
       return {
@@ -273,7 +275,7 @@
         view: typeof sceneApi.getViewState === "function" ? sceneApi.getViewState() : null,
         editor: {
           manualMode: manualMode,
-          snapEnabled: snapEnabled,
+          snapEnabled: true, // Legacy fallback for projects saved before per-component snapping.
           manualStep: manualStep,
           activeAxes: Array.from(activeAxes)
         }
@@ -424,6 +426,9 @@
             object.userData.transformSpace = saved.transformSpace === "global" || saved.transformSpace === "local"
             ? saved.transformSpace
             : (data && data.editor && data.editor.transformSpace === "global" ? "global" : "local");
+            object.userData.snapEnabled = typeof saved.snapEnabled === "boolean"
+              ? saved.snapEnabled
+              : (data && data.editor && typeof data.editor.snapEnabled === "boolean" ? data.editor.snapEnabled : true);
           sceneApi.scene.add(object);
             enforceFloorClearance(object);
             count += 1;
@@ -442,11 +447,6 @@
             properties.querySelectorAll("[data-manual-mode]").forEach(function (button) {
               button.setAttribute("aria-pressed", String(button.getAttribute("data-manual-mode") === manualMode));
             });
-          }
-          if (typeof data.editor.snapEnabled === "boolean") {
-            snapEnabled = data.editor.snapEnabled;
-            snapToggle.setAttribute("aria-pressed", String(snapEnabled));
-            snapToggle.textContent = snapEnabled ? "הצמדה פעילה" : "הצמדה כבויה";
           }
           if (Number.isFinite(data.editor.manualStep) && data.editor.manualStep > 0) {
             manualStep = Math.max(0.25, data.editor.manualStep);
@@ -488,8 +488,10 @@
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState === "hidden") persistNow();
     });
-    let snapEnabled = true;
     const SNAP_GRID = 0.25;
+    function isSnapEnabled(object) {
+      return !!object && object.userData.snapEnabled !== false;
+    }
     const SNAP_DISTANCE = 0.85;
     const activeAxes = new Set(["x", "y", "z"]);
     const manualStatus = properties.querySelector("#manual-transform-status");
@@ -547,10 +549,12 @@
     });
 
     snapToggle.addEventListener("click", function () {
-      snapEnabled = !snapEnabled;
-      snapToggle.setAttribute("aria-pressed", String(snapEnabled));
-      snapToggle.textContent = snapEnabled ? "הצמדה פעילה" : "הצמדה כבויה";
-      dockStatus.textContent = snapEnabled ? "הצמדה לרשת ולנקודות חיבור הופעלה." : "הצמדה כבויה; תנועה חופשית.";
+      if (!selected) return;
+      selected.userData.snapEnabled = !isSnapEnabled(selected);
+      const enabled = isSnapEnabled(selected);
+      snapToggle.setAttribute("aria-pressed", String(enabled));
+      snapToggle.textContent = enabled ? "הצמדה פעילה" : "הצמדה כבויה";
+      dockStatus.textContent = enabled ? "הצמדה לרשת ולנקודות חיבור הופעלה לרכיב הנבחר." : "הצמדה כבויה לרכיב הנבחר; תנועה חופשית.";
       scheduleSave();
     });
 
@@ -559,6 +563,9 @@
       controlDock.hidden = false;
       selectedName.textContent = selected.userData.displayName || "רכיב";
       deleteButton.textContent = "מחק " + (selected.userData.displayName || "רכיב");
+      const snapEnabledForSelected = isSnapEnabled(selected);
+      snapToggle.setAttribute("aria-pressed", String(snapEnabledForSelected));
+      snapToggle.textContent = snapEnabledForSelected ? "הצמדה פעילה" : "הצמדה כבויה";
       controlDock.querySelectorAll("[data-transform-space]").forEach(function (button) {
         button.setAttribute("aria-pressed", String(button.getAttribute("data-transform-space") === getTransformSpace()));
       });
@@ -845,7 +852,7 @@
     }
 
     function snapToNearestPort(alignOrientation) {
-      if (!snapEnabled || !selected || !window.SimulationConnectors) return false;
+      if (!isSnapEnabled(selected) || !window.SimulationConnectors) return false;
       const match = window.SimulationConnectors.findBestMatch(
         selected, sceneApi.scene, THREE, SNAP_DISTANCE
       );
@@ -863,7 +870,7 @@
     }
 
     function finalizeSnapping(initialTransform) {
-      if (!snapEnabled || !selected) return "הגרירה הסתיימה.";
+      if (!isSnapEnabled(selected)) return "הגרירה הסתיימה.";
       const match = window.SimulationConnectors && window.SimulationConnectors.findBestMatch(
         selected, sceneApi.scene, THREE, SNAP_DISTANCE
       );
