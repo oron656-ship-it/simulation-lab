@@ -1221,7 +1221,8 @@
         }
       }
       enforceFloorClearance(selected);
-      if (dragState.mode === "freeMove" || dragState.mode === "move") snapToNearestPort();
+      if ((dragState.mode === "freeMove" || dragState.mode === "move") &&
+          movementScope === "single" && !isComponentConnected(selected)) snapToNearestPort();
       updateProperties();
       if (selectionBox) selectionBox.update();
       updateGizmo();
