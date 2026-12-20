@@ -12,6 +12,7 @@
   function createComponent(type, THREE) {
     const group = new THREE.Group();
     group.userData.componentType = type;
+    group.userData.transformSpace = "local";
     group.userData.componentId = type + "-" + Date.now() + "-" + Math.floor(Math.random() * 10000);
     const metal = new THREE.MeshStandardMaterial({ color: 0x8296a8, metalness: 0.62, roughness: 0.34 });
     const accent = new THREE.MeshStandardMaterial({ color: 0x278bd2, metalness: 0.35, roughness: 0.4 });
@@ -236,7 +237,9 @@
     let pointerStart = null;
     let dragState = null;
     let manualMode = "move";
-    let transformSpace = "local";
+    function getTransformSpace() {
+      return selected && selected.userData.transformSpace === "global" ? "global" : "local";
+    }
     const STORAGE_PROJECT_ID = "simulation-lab-default-project";
     let storageReady = false;
     let storageFailed = false;
@@ -257,7 +260,8 @@
           rotation: [object.rotation.x, object.rotation.y, object.rotation.z],
           scale: object.scale.toArray(),
           dimensions: Object.assign({}, object.userData.dimensions || {}),
-          baseDimensions: Object.assign({}, object.userData.baseDimensions || object.userData.dimensions || {})
+          baseDimensions: Object.assign({}, object.userData.baseDimensions || object.userData.dimensions || {}),
+          transformSpace: object.userData.transformSpace === "global" ? "global" : "local"
         });
       });
       return {
@@ -269,7 +273,6 @@
         view: typeof sceneApi.getViewState === "function" ? sceneApi.getViewState() : null,
         editor: {
           manualMode: manualMode,
-          transformSpace: transformSpace,
           snapEnabled: snapEnabled,
           manualStep: manualStep,
           activeAxes: Array.from(activeAxes)
@@ -418,7 +421,10 @@
             object.scale.fromArray(saved.scale);
             object.userData.dimensions = Object.assign({}, object.userData.dimensions || {}, saved.dimensions || {});
             object.userData.baseDimensions = Object.assign({}, object.userData.dimensions, saved.baseDimensions || {});
-            sceneApi.scene.add(object);
+            object.userData.transformSpace = saved.transformSpace === "global" || saved.transformSpace === "local"
+            ? saved.transformSpace
+            : (data && data.editor && data.editor.transformSpace === "global" ? "global" : "local");
+          sceneApi.scene.add(object);
             enforceFloorClearance(object);
             count += 1;
           });
@@ -431,12 +437,6 @@
           sceneApi.setViewState(data.view);
         }
         if (data && data.editor) {
-          if (data.editor.transformSpace === "local" || data.editor.transformSpace === "global") {
-            transformSpace = data.editor.transformSpace;
-            controlDock.querySelectorAll("[data-transform-space]").forEach(function (button) {
-              button.setAttribute("aria-pressed", String(button.getAttribute("data-transform-space") === transformSpace));
-            });
-          }
           if (data.editor.manualMode === "move" || data.editor.manualMode === "scale") {
             manualMode = data.editor.manualMode;
             properties.querySelectorAll("[data-manual-mode]").forEach(function (button) {
@@ -535,12 +535,13 @@
     const snapToggle = controlDock.querySelector("#snap-toggle");
     controlDock.querySelectorAll("[data-transform-space]").forEach(function (button) {
       button.addEventListener("click", function () {
-        transformSpace = button.getAttribute("data-transform-space");
+        if (!selected) return;
+        selected.userData.transformSpace = button.getAttribute("data-transform-space");
         controlDock.querySelectorAll("[data-transform-space]").forEach(function (item) {
-          item.setAttribute("aria-pressed", String(item.getAttribute("data-transform-space") === transformSpace));
+          item.setAttribute("aria-pressed", String(item.getAttribute("data-transform-space") === getTransformSpace()));
         });
         updateGizmo();
-        dockStatus.textContent = transformSpace === "local" ? "מצב מקומי: הצירים מסתובבים יחד עם הרכיב." : "מצב גלובלי: הצירים נשארים בכיווני העולם.";
+        dockStatus.textContent = getTransformSpace() === "local" ? "מצב מקומי: הצירים מסתובבים יחד עם הרכיב." : "מצב גלובלי: הצירים נשארים בכיווני העולם.";
         scheduleSave();
       });
     });
@@ -559,7 +560,7 @@
       selectedName.textContent = selected.userData.displayName || "רכיב";
       deleteButton.textContent = "מחק " + (selected.userData.displayName || "רכיב");
       controlDock.querySelectorAll("[data-transform-space]").forEach(function (button) {
-        button.setAttribute("aria-pressed", String(button.getAttribute("data-transform-space") === transformSpace));
+        button.setAttribute("aria-pressed", String(button.getAttribute("data-transform-space") === getTransformSpace()));
       });
       selected.updateMatrixWorld(true);
       const selectedBounds = new THREE.Box3().setFromObject(selected);
@@ -673,7 +674,7 @@
         const direction = button.getAttribute("data-move");
         const axis = direction.charAt(0) === "x" ? "x" : "z";
         const stepDirection = direction.endsWith("+") ? 1 : -1;
-        const localXDirection = axis === "x" && transformSpace === "local" ? -1 : 1;
+        const localXDirection = axis === "x" && getTransformSpace() === "local" ? -1 : 1;
         selected.position[axis] += stepDirection * localXDirection * manualStep;
         applyManualChange("המיקום עודכן.");
       });
@@ -772,7 +773,7 @@
     }
     function updateGizmo() {
       if (!gizmo || !selected) return;
-      gizmo.quaternion.copy(transformSpace === "local" ? selected.quaternion : new THREE.Quaternion());
+      gizmo.quaternion.copy(getTransformSpace() === "local" ? selected.quaternion : new THREE.Quaternion());
       const box = new THREE.Box3().setFromObject(selected);
       const size = box.getSize(new THREE.Vector3());
       const reach = Math.max(size.x, size.y, size.z) * 0.5 + 0.35;
@@ -904,7 +905,7 @@
         if (handleHit) {
           const data = handleHit.object.userData;
           const axisVector = new THREE.Vector3(data.axis === "x" ? 1 : 0, data.axis === "y" ? 1 : 0, data.axis === "z" ? -1 : 0);
-          if (transformSpace === "local") axisVector.applyQuaternion(selected.quaternion).normalize();
+          if (getTransformSpace() === "local") axisVector.applyQuaternion(selected.quaternion).normalize();
           dragState = {
             pointerId: event.pointerId, mode: data.mode, axis: data.axis,
             startX: event.clientX, startY: event.clientY,
