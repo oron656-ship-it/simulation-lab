@@ -1,7 +1,7 @@
 /* Offline application shell cache. Bump CACHE_VERSION when app assets change. */
 "use strict";
 
-const CACHE_VERSION = "simulation-lab-main-shell-v3-2026-12-20";
+const CACHE_VERSION = "simulation-lab-main-shell-v4-2026-12-20";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -16,7 +16,7 @@ const APP_SHELL = [
   "./js/ui.js?v=rotation-9",
   "./js/storage.js?v=safari-idb-save-2",
   "./js/connectors.js?v=connector-graph-1",
-  "./js/components.js?v=local-save-protection-1",
+  "./js/components.js?v=manual-directions-both-axes-2",
   "./js/main.js?v=local-storage-autosave-1",
   "./js/register-sw.js?v=user-approved-update-2"
 ];
