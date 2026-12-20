@@ -155,6 +155,13 @@
     });
   }
 
+  function removeConnection(connectionId) {
+    const id = String(connectionId || "");
+    const before = connections.length;
+    connections = connections.filter(function (item) { return item.id !== id; });
+    return connections.length !== before;
+  }
+
   function clearConnections() {
     connections = [];
   }
@@ -166,6 +173,7 @@
     registerConnection: registerConnection,
     setConnections: setConnections,
     getConnections: getConnections,
+    removeConnection: removeConnection,
     isComponentConnected: isComponentConnected,
     removeComponentConnections: removeComponentConnections,
     clearConnections: clearConnections
