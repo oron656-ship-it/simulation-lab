@@ -24,7 +24,16 @@ const APP_SHELL = [
 self.addEventListener("install", function (event) {
   event.waitUntil((async function () {
     const cache = await caches.open(CACHE_VERSION);
-    try {\n      await cache.addAll(APP_SHELL);\n    } catch (error) {\n      const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });\n      const detail = error && error.message ? error.message : String(error);\n      clients.forEach(function (client) {\n        client.postMessage({ type: "SW_INSTALL_DIAGNOSTIC", message: detail });\n      });\n      throw error;\n    }
+    try {
+      await cache.addAll(APP_SHELL);
+    } catch (error) {
+      const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const detail = error && error.message ? error.message : String(error);
+      clients.forEach(function (client) {
+        client.postMessage({ type: "SW_INSTALL_DIAGNOSTIC", message: detail });
+      });
+      throw error;
+    }
   })());
 });
 
