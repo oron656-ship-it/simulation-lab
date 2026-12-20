@@ -926,7 +926,6 @@
         const localXDirection = axis === "x" && getTransformSpace() === "local" ? -1 : 1;
         const delta = new THREE.Vector3();
         delta[axis] = stepDirection * localXDirection * manualStep;
-        if (getTransformSpace() === "local") delta.applyQuaternion(selected.quaternion);
         moveTransformGroup(getTransformTargets(movementScope), delta);
         applyManualChange(movementScope === "single" ? "המיקום עודכן." : "הרכיבים בקבוצה הוזזו יחד.");
       });
@@ -1492,11 +1491,12 @@
     properties.querySelectorAll("[data-position]").forEach(function (input) {
       input.addEventListener("change", function () {
         if (!selected) return;
-        if (isComponentConnected(selected)) { rejectConnectedEdit(); updateProperties(); return; }
         const axis = input.getAttribute("data-position");
         const value = Number(input.value);
         if (!Number.isFinite(value)) return updateProperties();
-        selected.position[axis] = Math.max(-50, Math.min(50, value));
+        const delta = new THREE.Vector3();
+        delta[axis] = Math.max(-50, Math.min(50, value)) - selected.position[axis];
+        moveTransformGroup(getTransformTargets(movementScope), delta);
         enforceFloorClearance(selected);
         if (selectionBox) selectionBox.update();
         updateGizmo();
@@ -1505,10 +1505,10 @@
     });
     properties.querySelector('[data-rotation="y"]').addEventListener("change", function (event) {
       if (!selected) return;
-      if (isComponentConnected(selected)) { rejectConnectedEdit(); updateProperties(); return; }
       const value = Number(event.target.value);
       if (!Number.isFinite(value)) return updateProperties();
-      selected.rotation.y = THREE.MathUtils.degToRad(value % 360);
+      const targetRadians = THREE.MathUtils.degToRad(value % 360);
+      rotateTransformGroup(getTransformTargets(rotationScope), targetRadians - selected.rotation.y);
       if (selectionBox) selectionBox.update();
       updateGizmo();
       scheduleSave();
