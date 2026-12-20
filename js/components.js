@@ -917,6 +917,26 @@
       dockStatus.textContent = message;
       scheduleSave();
     }
+    function tryConnectAfterNudge(initialTransform) {
+      if (!selected || !isSnapEnabled(selected) || !window.SimulationConnectors ||
+          isComponentConnected(selected)) return "";
+      const match = window.SimulationConnectors.findBestMatch(
+        selected, sceneApi.scene, THREE, SNAP_DISTANCE
+      );
+      if (!match) return "";
+      if (!window.SimulationConnectors.alignToMatch(selected, match, THREE)) return "";
+      enforceFloorClearance(selected);
+      if (hasExternalComponentCollision(selected, match.candidate)) {
+        restoreComponentTransform(selected, initialTransform);
+        return "החיבור האוטומטי נדחה: קיימת התנגשות ברכיב אחר.";
+      }
+      if (!window.SimulationConnectors.registerConnection(selected, match)) {
+        restoreComponentTransform(selected, initialTransform);
+        return "החיבור האוטומטי לא נוצר: נקודת החיבור כבר תפוסה.";
+      }
+      return "הרכיב הוצמד וחובר אוטומטית לרכיב הסמוך.";
+    }
+
     controlDock.querySelectorAll("[data-move]").forEach(function (button) {
       button.addEventListener("click", function () {
         if (!selected) return;
@@ -926,8 +946,14 @@
         const localXDirection = axis === "x" && getTransformSpace() === "local" ? -1 : 1;
         const delta = new THREE.Vector3();
         delta[axis] = stepDirection * localXDirection * manualStep;
+        const initialTransform = captureComponentTransform(selected);
         moveTransformGroup(getTransformTargets(movementScope), delta);
-        applyManualChange(movementScope === "single" ? "המיקום עודכן." : "הרכיבים בקבוצה הוזזו יחד.");
+        const connectionMessage = movementScope === "single"
+          ? tryConnectAfterNudge(initialTransform)
+          : "";
+        applyManualChange(connectionMessage || (movementScope === "single"
+          ? "המיקום עודכן."
+          : "הרכיבים בקבוצה הוזזו יחד."));
       });
     });
     controlDock.querySelectorAll("[data-lift]").forEach(function (button) {
