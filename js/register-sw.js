@@ -7,6 +7,26 @@
   var updateRequested = false;
   var reloadStarted = false;
   var VERSION_STORAGE_KEY = "simulation-lab-main-last-update-v1";
+  var DIAGNOSTIC_ID = "sw-update-diagnostics";
+
+  function reportStatus(message, isError) {
+    var panel = document.getElementById(DIAGNOSTIC_ID);
+    if (!panel) {
+      panel = document.createElement("section");
+      panel.id = DIAGNOSTIC_ID;
+      panel.dir = "rtl";
+      panel.style.cssText = "position:fixed;z-index:9997;left:8px;right:8px;top:calc(env(safe-area-inset-top, 0px) + 8px);padding:9px 11px;border:1px solid #475569;border-radius:9px;background:#111923;color:#e2e8f0;font:12px/1.5 sans-serif;white-space:pre-wrap;pointer-events:none";
+      document.body.appendChild(panel);
+    }
+    panel.style.borderColor = isError ? "#ef4444" : "#475569";
+    panel.textContent = "בדיקת עדכון: " + message;
+  }
+
+  navigator.serviceWorker.addEventListener("message", function (event) {
+    if (event.data && event.data.type === "SW_INSTALL_DIAGNOSTIC") {
+      reportStatus("התקנת Service Worker נכשלה: " + event.data.message, true);
+    }
+  });
 
   function formatDate(value) {
     try {
@@ -79,13 +99,16 @@
 
   function watchRegistration(registration) {
     registrationRef = registration;
+    reportStatus("נרשם בהצלחה. controller=" + Boolean(navigator.serviceWorker.controller) + ", waiting=" + Boolean(registration.waiting) + ", active=" + Boolean(registration.active));
     if (registration.waiting && navigator.serviceWorker.controller) {
       showUpdatePrompt(registration);
     }
     registration.addEventListener("updatefound", function () {
       var installing = registration.installing;
-      if (!installing) return;
+      if (!installing) { reportStatus("זוהה עדכון, אך אין worker בתהליך התקנה.", true); return; }
+      reportStatus("נמצא עדכון חדש; מצב התקנה: " + installing.state);
       installing.addEventListener("statechange", function () {
+        reportStatus("מצב התקנת העדכון: " + installing.state);
         if (installing.state === "installed" && navigator.serviceWorker.controller) {
           showUpdatePrompt(registration);
         }
@@ -112,6 +135,7 @@
         return registration.update();
       })
       .catch(function (error) {
+        reportStatus("שגיאת רישום/בדיקת עדכון: " + (error && error.message ? error.message : String(error)), true);
         console.warn("Service worker update check failed:", error);
       });
   }, { once: true });
