@@ -531,9 +531,10 @@
     connectionManager.id = "selected-component-connections";
     connectionManager.dir = "rtl";
     connectionManager.style.cssText = "display:grid;gap:6px;margin-top:8px;padding:9px;border:1px solid #3b4b5d;border-radius:10px;background:rgba(20,30,40,.82);";
-    connectionManager.innerHTML = '<strong>חיבורים של הרכיב</strong><div id="selected-connections-list" style="display:grid;gap:6px"></div><small>ניתוק מבטל את הקשר בלבד. הרכיבים והצינור נשארים בסצנה.</small>';
+    connectionManager.innerHTML = '<strong>חיבורים של הרכיב</strong><button type="button" id="reconnect-selected-component" style="padding:9px;border:1px solid #438cbd;border-radius:8px;background:#18364a;color:#fff">חבר לנקודה פנויה</button><div id="selected-connections-list" style="display:grid;gap:6px"></div><small>אפשר לחבר רכיב מנותק לנקודת חיבור פנויה. החיבור ידרוש אישור.</small>';
     controlDock.appendChild(connectionManager);
     const selectedConnectionsList = connectionManager.querySelector("#selected-connections-list");
+    const reconnectButton = connectionManager.querySelector("#reconnect-selected-component");
     deleteButton = controlDock.querySelector("#delete-selected-component");
     let manualStep = 0.25;
     const selectedName = controlDock.querySelector("#manual-selected-name");
@@ -563,6 +564,43 @@
       snapToggle.textContent = enabled ? "הצמדה פעילה" : "הצמדה כבויה";
       dockStatus.textContent = enabled ? "הצמדה לרשת ולנקודות חיבור הופעלה לרכיב הנבחר." : "הצמדה כבויה לרכיב הנבחר; תנועה חופשית.";
       scheduleSave();
+    });
+
+    reconnectButton.addEventListener("click", function () {
+      if (!selected || !window.SimulationConnectors) return;
+      if (isComponentConnected(selected)) {
+        dockStatus.textContent = "הרכיב עדיין מחובר. נתק תחילה את החיבורים הקיימים לפני חיבור מחדש.";
+        return;
+      }
+      const match = window.SimulationConnectors.findBestMatch(selected, sceneApi.scene, THREE, SNAP_DISTANCE);
+      if (!match) {
+        dockStatus.textContent = "לא נמצאה נקודת חיבור פנויה ותואמת בקרבת הרכיב. קרב אותו לנקודה ונסה שוב.";
+        return;
+      }
+      const targetName = match.candidate.userData.displayName || "רכיב";
+      if (!window.confirm("לחבר את " + (selected.userData.displayName || "הרכיב") + " אל " + targetName + "?")) return;
+      const initialTransform = captureComponentTransform(selected);
+      if (!window.SimulationConnectors.alignToMatch(selected, match, THREE)) {
+        dockStatus.textContent = "לא ניתן ליישר את הרכיב לנקודת החיבור.";
+        return;
+      }
+      enforceFloorClearance(selected);
+      if (hasExternalComponentCollision(selected, match.candidate)) {
+        restoreComponentTransform(selected, initialTransform);
+        dockStatus.textContent = "החיבור בוטל: המסלול יוצר התנגשות ברכיב אחר.";
+        return;
+      }
+      if (!window.SimulationConnectors.registerConnection(selected, match)) {
+        restoreComponentTransform(selected, initialTransform);
+        dockStatus.textContent = "החיבור לא נוצר. ייתכן שנקודת החיבור כבר תפוסה.";
+        return;
+      }
+      dockStatus.textContent = "החיבור נוצר ונשמר.";
+      updateProperties();
+      if (selectionBox) selectionBox.update();
+      updateGizmo();
+      refreshManualDock();
+      persistNow();
     });
 
     function refreshConnectionManager() {
