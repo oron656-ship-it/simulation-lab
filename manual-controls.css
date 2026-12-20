@@ -24,7 +24,6 @@
 }
 .manual-dpad [data-move="z-"] { grid-column:2; grid-row:1; }
 .manual-dpad [data-move="x-"] { grid-column:1; grid-row:2; }
-.manual-dpad [data-move="center"] { grid-column:2; grid-row:2; color:#55baff; }
 .manual-dpad [data-move="x+"] { grid-column:3; grid-row:2; }
 .manual-dpad [data-move="z+"] { grid-column:2; grid-row:3; }
 .manual-scale { flex-wrap:wrap; margin-top:10px; }
@@ -129,18 +128,23 @@
 }
 @media (orientation: landscape) {
   #manual-control-dock {
-    left: 12px !important;
+    left: 10px !important;
     right: auto !important;
-    bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important;
-    width: min(400px, 46vw) !important;
-    max-height: min(48vh, 260px) !important;
+    top: 10px !important;
+    bottom: calc(70px + env(safe-area-inset-bottom, 0px)) !important;
+    width: min(330px, 39vw) !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow-y: auto !important;
     margin: 0 !important;
   }
+  .manual-dock-layout { grid-template-columns: 1fr !important; }
   #workspace #component-library {
-    left: 12px !important;
+    left: 10px !important;
     right: auto !important;
-    width: min(320px, 38vw) !important;
-    max-height: min(58vh, 310px) !important;
+    top: 10px !important;
+    width: min(300px, 36vw) !important;
+    max-height: calc(100% - 92px) !important;
   }
 }
 
@@ -153,115 +157,203 @@
   -webkit-text-size-adjust: 100%;
 }
 
-/* Independent, touch-safe camera joystick controls. */
-#camera-joystick-controls {
-  position: absolute;
-  z-index: 25;
-  left: 14px;
-  bottom: calc(82px + env(safe-area-inset-bottom, 0px));
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  direction: rtl;
-  width: min(152px, calc(100% - 16px));
-  max-width: calc(100% - 16px);
-  pointer-events: none;
+
+/* Keep selected-object properties visible above the manual transform dock. */
+#workspace #object-properties {
+  position: absolute !important;
+  z-index: 50 !important;
+  top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
+  right: 12px !important;
+  left: auto !important;
+  bottom: calc(86px + env(safe-area-inset-bottom, 0px) + min(34vh, 245px) + 18px) !important;
+  width: min(340px, calc(100% - 24px)) !important;
+  max-height: min(42vh, 320px) !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  padding: 12px !important;
+  border: 1px solid #40536a !important;
+  border-radius: 16px !important;
+  background: rgba(14, 20, 29, .98) !important;
+  color: #eaf2fb !important;
+  box-shadow: 0 10px 32px rgba(0,0,0,.38) !important;
+  pointer-events: auto !important;
 }
-#camera-joystick-controls button {
-  display: block;
-  width: 100%;
-  min-width: 0;
-  min-height: 38px;
-  box-sizing: border-box;
-  padding: 8px 12px;
-  border: 1px solid #438bd4;
-  border-radius: 11px;
-  background: rgba(20, 32, 46, .96);
-  color: #e6edf3;
-  font: 13px/1.3 system-ui, sans-serif;
+#workspace #object-properties[hidden] {
+  display: none !important;
+}
+#workspace #object-properties button,
+#workspace #object-properties input {
+  pointer-events: auto !important;
   touch-action: manipulation;
+}
+#workspace #object-properties #delete-selected-component {
+  min-height: 44px;
   -webkit-tap-highlight-color: transparent;
-  pointer-events: auto;
 }
-#camera-joystick-panel {
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 9px;
-  border: 1px solid #40536a;
-  border-radius: 16px;
-  background: rgba(9, 15, 24, .94);
-  box-shadow: 0 8px 24px rgba(0,0,0,.35);
-  pointer-events: auto;
-}
-#camera-joystick-panel[hidden] { display: none !important; }
-#camera-joystick-drag {
-  width: 100%;
-  padding: 5px 10px;
-  border-radius: 8px;
-  background: #26384c;
-  color: #dce8f5;
-  text-align: center;
-  font: 12px/1.3 system-ui, sans-serif;
-  touch-action: none;
-  cursor: grab;
-}
-#camera-joystick-pad {
-  position: relative;
-  width: 132px;
-  height: 132px;
-  border: 2px solid #6084a8;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(53,83,112,.8), rgba(17,29,43,.96));
-  box-shadow: inset 0 0 0 8px rgba(255,255,255,.035), 0 4px 14px #0006;
-  touch-action: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-#camera-joystick-pad::before,
-#camera-joystick-pad::after {
-  content: "";
-  position: absolute;
-  background: rgba(180,205,230,.22);
-  pointer-events: none;
-}
-#camera-joystick-pad::before { left: 50%; top: 10%; bottom: 10%; width: 1px; }
-#camera-joystick-pad::after { top: 50%; left: 10%; right: 10%; height: 1px; }
-#camera-joystick-thumb {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 42px;
-  height: 42px;
-  margin: -21px 0 0 -21px;
-  border: 2px solid #d9ecff;
-  border-radius: 50%;
-  background: #2879bd;
-  box-shadow: 0 3px 10px #0008;
-  pointer-events: none;
-  will-change: transform;
-}
-#camera-joystick-reset { width: 100%; }
 @media (orientation: landscape) {
-  #camera-joystick-controls {
-    left: 12px;
-    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
-    max-width: calc(100% - 24px);
+  #workspace #object-properties {
+    width: min(320px, 38vw) !important;
+    max-height: min(54vh, 300px) !important;
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px) + min(48vh, 260px) + 16px) !important;
   }
 }
 
-/* Move the complete component library to the opposite side of the camera joystick. */
-#workspace #component-library {
+
+/* Primary actions live in the manual control dock; the old properties panel is disabled. */
+#workspace #object-properties { display: none !important; }
+.manual-dock-actions { display:flex; flex-direction:column; gap:6px; margin:0 0 8px; }
+.manual-dock-actions .manual-transform-space { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.manual-dock-actions .manual-transform-space button { min-height:36px; font-size:14px; }
+#manual-control-dock .manual-delete-button { min-height:40px; width:100%; border:1px solid #d45b63; border-radius:10px; background:#7b252d; color:#fff; font-weight:700; font-size:14px; }
+#manual-control-dock .manual-delete-button:active { background:#922e37; }
+
+/* Prevent iOS Safari long-press text selection and magnifier on manual controls. */
+#manual-control-dock,
+#manual-control-dock * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-touch-callout: none !important;
+}
+#manual-control-dock button,
+#manual-control-dock button:focus,
+#manual-control-dock button:active {
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  outline: none;
+}
+
+/* ---- RTL layout: manual panels and action buttons on the right side ---- */
+
+#rotation-toggle {
+  left: auto !important;
+  right: 12px !important;
+  top: calc(env(safe-area-inset-top, 0px) + 66px) !important;
+  transform: none !important;
+}
+#balance-toggle {
+  left: auto !important;
+  right: 12px !important;
+  top: calc(env(safe-area-inset-top, 0px) + 118px) !important;
+  transform: none !important;
+}
+
+#manual-control-dock {
   left: auto !important;
   right: 12px !important;
 }
+
+#workspace #component-library {
+  left: auto !important;
+  right: 12px !important;
+  top: calc(env(safe-area-inset-top, 0px) + 120px) !important;
+  width: min(340px, calc(100% - 24px)) !important;
+}
+
+@media (orientation: landscape) {
+  #manual-control-dock {
+    left: auto !important;
+    right: 10px !important;
+    top: 142px !important;
+    bottom: calc(70px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  #workspace #component-library {
+    left: 10px !important;
+    right: auto !important;
+    top: 10px !important;
+    width: min(300px, 36vw) !important;
+  }
+}
+
+/* END: manual-controls.css right-side layout */
+
+
+/* Landscape workspace: keep the library and manual dock visible side by side. */
 @media (orientation: landscape) {
   #workspace #component-library {
-    left: auto !important;
-    right: 12px !important;
+    top: 58px !important;
+    left: 10px !important;
+    right: auto !important;
+    bottom: calc(70px + env(safe-area-inset-bottom, 0px)) !important;
+    width: min(34vw, 320px) !important;
+    max-height: none !important;
+    overflow-y: auto !important;
+    padding: 10px !important;
+    -webkit-overflow-scrolling: touch;
   }
+
+  #workspace #component-library .component-library-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+
+  #manual-control-dock {
+    top: 10px !important;
+    right: 10px !important;
+    left: auto !important;
+    bottom: calc(70px + env(safe-area-inset-bottom, 0px)) !important;
+    width: min(56vw, 540px) !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow-y: auto !important;
+    padding: 9px !important;
+    margin: 0 !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .manual-dock-layout {
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr) !important;
+    gap: 8px !important;
+  }
+
+  .manual-dock-title {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .manual-dock-title strong { font-size: 13px; }
+  .manual-dock-title span { font-size: 11px; }
+  #manual-control-dock .manual-control-group { margin-bottom: 4px !important; }
+  #manual-control-dock .manual-control-group > strong { font-size: 11px; }
+  #manual-control-dock .manual-button-row { gap: 4px; }
+  #manual-control-dock .manual-button-row button { min-height: 27px !important; font-size: 12px; }
+  #manual-control-dock .manual-dpad { grid-template-rows: repeat(3, 27px) !important; }
+  #manual-control-dock .manual-dpad button { font-size: 14px; }
+  #manual-control-dock .manual-scale { margin-top: 4px !important; }
+  #manual-dock-status { font-size: 10px !important; }
+}
+
+/* Short landscape screens: reduce spacing without hiding any control groups. */
+@media (orientation: landscape) and (max-height: 430px) {
+  #workspace #component-library,
+  #manual-control-dock {
+    bottom: calc(62px + env(safe-area-inset-bottom, 0px)) !important;
+    padding: 7px !important;
+  }
+  #workspace #component-library { top: 58px !important; }
+  #manual-control-dock { top: 6px !important; }
+  #manual-control-dock .manual-dock-title { margin-bottom: 3px !important; }
+  #manual-control-dock .manual-dock-actions { gap: 3px; margin-bottom: 4px; }
+  #manual-control-dock .manual-delete-button { min-height: 30px !important; }
+  #manual-control-dock .manual-dpad { grid-template-rows: repeat(3, 24px) !important; }
+  #manual-control-dock .manual-button-row button { min-height: 24px !important; padding: 2px !important; }
+}
+
+
+/* Keep the component library on the right, away from the camera joystick. */
+#workspace #component-library { left: auto !important; right: 12px !important; }
+@media (orientation: landscape) {
+  #workspace #component-library { left: auto !important; right: 10px !important; }
+  #manual-control-dock { left: 10px !important; right: auto !important; }
+}
+
+
+/* Keep the joystick panel and its full-width toggle inside the workspace. */
+#camera-joystick-controls {
+  width: min(152px, calc(100% - 16px));
+  max-width: calc(100% - 16px);
 }
