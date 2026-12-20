@@ -1,7 +1,7 @@
 /* Offline application shell cache. Bump CACHE_VERSION when app assets change. */
 "use strict";
 
-const CACHE_VERSION = "simulation-lab-main-shell-v6-cleanup-2026-12-20";
+const CACHE_VERSION = "simulation-lab-main-shell-v7-storage-diagnostic-2026-12-20";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -16,9 +16,9 @@ const APP_SHELL = [
   "./js/ui.js?v=rotation-9",
   "./js/storage.js?v=safari-idb-save-2",
   "./js/connectors.js?v=connector-graph-1",
-  "./js/components.js?v=manual-directions-both-axes-2",
+  "./js/components.js?v=storage-error-detail-1",
   "./js/main.js?v=local-storage-autosave-1",
-  "./js/register-sw.js?v=sw-diagnostics-1"
+  "./js/register-sw.js?v=sw-cleanup-1"
 ];
 
 self.addEventListener("install", function (event) {

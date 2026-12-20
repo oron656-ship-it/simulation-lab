@@ -240,6 +240,7 @@
     const STORAGE_PROJECT_ID = "simulation-lab-default-project";
     let storageReady = false;
     let storageFailed = false;
+    let storageFailureReason = "";
     let saveRequestedWhileLoading = false;
     let saveTimer = null;
     let saveQueue = Promise.resolve();
@@ -369,7 +370,8 @@
     async function restoreLocalProject() {
       if (!window.SimulationStorage) {
         storageFailed = true;
-        status.textContent = "מערכת השמירה המקומית לא נטענה. היצירה נעולה כדי למנוע אובדן נתונים.";
+        storageFailureReason = "מערכת השמירה המקומית לא נטענה.";
+        status.textContent = storageFailureReason + " היצירה נעולה כדי למנוע אובדן נתונים."
         return;
       }
       try {
@@ -388,7 +390,8 @@
           });
           if (!validBackup) {
             storageFailed = true;
-            status.textContent = "השמירה הקיימת אינה תקינה ולא נמצאה גרסת שחזור תקינה. הנתונים המקוריים נשמרו ללא שינוי; היצירה נעולה כדי למנוע דריסה.";
+            storageFailureReason = "השמירה הקיימת אינה תקינה ולא נמצאה גרסת שחזור תקינה.";
+            status.textContent = storageFailureReason + " הנתונים המקוריים נשמרו ללא שינוי; היצירה נעולה כדי למנוע דריסה."
             return;
           }
           data = validBackup.data;
@@ -463,7 +466,8 @@
         flushSaveRequestedWhileLoading();
       } catch (error) {
         storageFailed = true;
-        status.textContent = "לא ניתן לטעון את הפרויקט השמור: " + (error.message || "שגיאה") + ". היצירה נעולה כדי למנוע דריסת נתונים.";
+        storageFailureReason = error && error.message ? error.message : String(error || "שגיאה לא מזוהה");
+        status.textContent = "לא ניתן לטעון את הפרויקט השמור: " + storageFailureReason + ". היצירה נעולה כדי למנוע דריסת נתונים."
         console.error("Local project restore failed:", error);
         // Never save an empty scene after a failed restore; preserve the existing database record.
       }
@@ -1154,7 +1158,7 @@
       button.addEventListener("click", function () {
         if (!storageReady) {
           status.textContent = storageFailed
-            ? "השמירה המקומית אינה זמינה. לא ניתן ליצור רכיבים עד לפתרון התקלה."
+            ? "השמירה המקומית אינה זמינה: " + (storageFailureReason || "סיבת התקלה לא זוהתה") + ". לא ניתן ליצור רכיבים עד לפתרון התקלה."
             : "הפרויקט עדיין נטען. המתן לסיום טעינת השמירה לפני יצירת רכיבים.";
           return;
         }
