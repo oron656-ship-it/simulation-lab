@@ -672,9 +672,7 @@
         if (isComponentConnected(selected)) return rejectConnectedEdit();
         const direction = button.getAttribute("data-move");
         const axis = direction.charAt(0) === "x" ? "x" : "z";
-        const stepDirection = axis === "z"
-          ? (direction.endsWith("+") ? 1 : -1)
-          : (direction.endsWith("+") ? -1 : 1);
+        const stepDirection = direction.endsWith("+") ? 1 : -1;
         selected.position[axis] += stepDirection * manualStep;
         applyManualChange("המיקום עודכן.");
       });
