@@ -69,6 +69,44 @@
     return best;
   }
 
+  function findMatchesForPort(selected, sourcePortId, scene, THREE, maxDistance) {
+    const sourcePorts = selected && selected.userData && selected.userData.connectorPorts;
+    if (!sourcePorts || !sourcePorts.length || !scene) return [];
+    const sourcePort = sourcePorts.find(function (port) { return port.id === sourcePortId; });
+    const selectedId = selected.userData.componentId;
+    if (!sourcePort || isPortOccupied(selectedId, sourcePort.id)) return [];
+    scene.updateMatrixWorld(true);
+    selected.updateMatrixWorld(true);
+    const sourceWorld = getWorldPort(selected, sourcePort, THREE);
+    const matches = [];
+    scene.traverse(function (candidate) {
+      if (candidate === selected || !candidate.userData || !candidate.userData.connectorPorts) return;
+      const candidateId = candidate.userData.componentId;
+      candidate.userData.connectorPorts.forEach(function (targetPort, targetIndex) {
+        if (isPortOccupied(candidateId, targetPort.id) || !areCompatible(sourcePort, targetPort)) return;
+        const targetWorld = getWorldPort(candidate, targetPort, THREE);
+        const distance = sourceWorld.position.distanceTo(targetWorld.position);
+        const axisAlignment = sourceWorld.axis.dot(targetWorld.axis);
+        // Reconnection must not move the component: only accept already aligned, nearby endpoints.
+        if (distance <= maxDistance && axisAlignment <= -0.90) {
+          matches.push({
+            distance: distance,
+            axisAlignment: axisAlignment,
+            sourcePort: sourcePort,
+            targetPort: targetPort,
+            targetPortIndex: targetIndex,
+            sourceAxis: sourceWorld.axis,
+            targetAxis: targetWorld.axis,
+            targetPosition: targetWorld.position,
+            candidate: candidate
+          });
+        }
+      });
+    });
+    matches.sort(function (a, b) { return a.distance - b.distance; });
+    return matches;
+  }
+
   function alignToMatch(selected, match, THREE) {
     if (!selected || !match) return false;
     const desiredAxis = match.targetAxis.clone().negate().normalize();
@@ -168,6 +206,7 @@
 
   window.SimulationConnectors = {
     findBestMatch: findBestMatch,
+    findMatchesForPort: findMatchesForPort,
     alignToMatch: alignToMatch,
     areCompatible: areCompatible,
     registerConnection: registerConnection,
