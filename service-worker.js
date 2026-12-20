@@ -18,7 +18,7 @@ const APP_SHELL = [
   "./js/connectors.js?v=connector-graph-1",
   "./js/components.js?v=storage-error-detail-1",
   "./js/main.js?v=local-storage-autosave-1",
-  "./js/register-sw.js?v=sw-diagnostics-1"
+  "./js/register-sw.js?v=sw-cleanup-1"
 ];
 
 self.addEventListener("install", function (event) {
