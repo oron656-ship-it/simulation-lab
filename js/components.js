@@ -673,7 +673,8 @@
         const direction = button.getAttribute("data-move");
         const axis = direction.charAt(0) === "x" ? "x" : "z";
         const stepDirection = direction.endsWith("+") ? 1 : -1;
-        selected.position[axis] += stepDirection * manualStep;
+        const localXDirection = axis === "x" && transformSpace === "local" ? -1 : 1;
+        selected.position[axis] += stepDirection * localXDirection * manualStep;
         applyManualChange("המיקום עודכן.");
       });
     });
