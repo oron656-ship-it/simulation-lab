@@ -921,7 +921,7 @@
       button.addEventListener("click", function () {
         if (!selected) return;
         const direction = button.getAttribute("data-move");
-        const axis = direction.charAt(0) === "x" ? "x" : "z";
+        const axis = direction.charAt(0) === "x" ? "z" : "x";
         const stepDirection = direction.endsWith("+") ? 1 : -1;
         const localXDirection = axis === "x" && getTransformSpace() === "local" ? -1 : 1;
         const delta = new THREE.Vector3();

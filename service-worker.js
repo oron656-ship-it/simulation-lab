@@ -1,7 +1,7 @@
 /* Offline application shell cache. Bump CACHE_VERSION when app assets change. */
 "use strict";
 
-const CACHE_VERSION = "simulation-lab-main-shell-v19-group-transform-controls";
+const CACHE_VERSION = "simulation-lab-main-shell-v20-axis-swap-dpad";
 const APP_SHELL = [
   "./",
   "./index.html",
