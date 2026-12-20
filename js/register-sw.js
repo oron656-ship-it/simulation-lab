@@ -132,7 +132,8 @@
         return registration.update();
       })
       .catch(function (error) {
-        reportStatus("שגיאת רישום/בדיקת עדכון: " + (error && error.message ? error.message : String(error)), true);\n        console.warn("Service worker update check failed:", error);
+        reportStatus("שגיאת רישום/בדיקת עדכון: " + (error && error.message ? error.message : String(error)), true);
+        console.warn("Service worker update check failed:", error);
       });
   }, { once: true });
 
