@@ -384,8 +384,8 @@
     right: auto !important;
     top: 10px !important;
     bottom: calc(70px + env(safe-area-inset-bottom, 0px)) !important;
-    width: min(245px, 28vw) !important;
-    max-width: 245px !important;
+    width: min(360px, 40vw) !important;
+    max-width: 360px !important;
     max-height: none !important;
     height: auto !important;
     overflow-y: auto !important;
@@ -394,9 +394,20 @@
     -webkit-overflow-scrolling: touch;
   }
 
+  /* Preserve the original two-column control arrangement and D-pad placement. */
   #manual-control-dock .manual-dock-layout {
-    grid-template-columns: minmax(0, 1fr) !important;
-    gap: 7px !important;
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr) !important;
+    gap: 8px !important;
+  }
+
+  /* Keep the update timestamp centered between the side panels, not over Snap. */
+  #last-update-time {
+    left: 50% !important;
+    right: auto !important;
+    top: calc(env(safe-area-inset-top, 0px) + 8px) !important;
+    max-width: 34vw !important;
+    transform: translateX(-50%) !important;
+    text-align: center !important;
   }
 
   #workspace #component-library {
