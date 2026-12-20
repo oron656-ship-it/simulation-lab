@@ -605,7 +605,7 @@
       showLibrary(false);
     }
 
-    if (componentsButton) componentsButton.addEventListener("click", function () { showLibrary(panel.hidden); });
+    if (componentsButton) componentsButton.addEventListener("click", function () { showLibrary(true); });
     closeLibrary.addEventListener("click", function () { showLibrary(false); });
     closeProperties.addEventListener("click", function () { showProperties(false); });
 
