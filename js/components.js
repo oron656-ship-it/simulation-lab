@@ -254,7 +254,7 @@
           type: object.userData.componentType,
           name: object.userData.displayName || "",
           position: object.position.toArray(),
-          rotation: object.rotation.toArray(),
+          rotation: [object.rotation.x, object.rotation.y, object.rotation.z],
           scale: object.scale.toArray(),
           dimensions: Object.assign({}, object.userData.dimensions || {}),
           baseDimensions: Object.assign({}, object.userData.baseDimensions || object.userData.dimensions || {})
@@ -336,12 +336,21 @@
           return { valid: false, reason: "נמצא רכיב לא תקין או מזהה כפול." };
         }
         ids.add(saved.id);
-        for (const key of ["position", "rotation", "scale"]) {
+        for (const key of ["position", "scale"]) {
           const values = saved[key];
           if (!Array.isArray(values) || values.length !== 3 ||
               !values.every(function (value) { return Number.isFinite(value); })) {
             return { valid: false, reason: "נמצאו נתוני מיקום או שינוי צורה לא תקינים." };
           }
+        }
+        // Older saves used Euler.toArray(), which includes a fourth rotation-order value.
+        const rotation = saved.rotation;
+        const validRotationOrder = rotation && rotation.length === 4 &&
+          ["XYZ", "YZX", "ZXY", "XZY", "YXZ", "ZYX"].includes(rotation[3]);
+        if (!Array.isArray(rotation) ||
+            (rotation.length !== 3 && !validRotationOrder) ||
+            !rotation.slice(0, 3).every(function (value) { return Number.isFinite(value); })) {
+          return { valid: false, reason: "נמצאו נתוני מיקום או שינוי צורה לא תקינים." };
         }
         if (saved.position.some(function (value) { return Math.abs(value) > 10000; }) ||
             saved.rotation.some(function (value) { return Math.abs(value) > 100000; }) ||
@@ -404,6 +413,7 @@
             object.userData.componentId = saved.id;
             object.userData.displayName = saved.name || object.userData.displayName;
             object.position.fromArray(saved.position);
+            object.rotation.order = saved.rotation[3] || "XYZ";
             object.rotation.set(saved.rotation[0], saved.rotation[1], saved.rotation[2]);
             object.scale.fromArray(saved.scale);
             object.userData.dimensions = Object.assign({}, object.userData.dimensions || {}, saved.dimensions || {});
