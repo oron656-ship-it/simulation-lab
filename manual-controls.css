@@ -164,7 +164,7 @@
   align-items: stretch;
   gap: 8px;
   direction: rtl;
-  width: max-content;
+  width: min(152px, calc(100% - 16px));
   max-width: calc(100% - 16px);
   pointer-events: none;
 }
