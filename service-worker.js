@@ -1,7 +1,7 @@
 /* Offline application shell cache. Bump CACHE_VERSION when app assets change. */
 "use strict";
 
-const CACHE_VERSION = "simulation-lab-main-shell-v15-per-component-snapping";
+const CACHE_VERSION = "simulation-lab-main-shell-v16-disconnect-connections";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -15,8 +15,8 @@ const APP_SHELL = [
   "./js/scene.js?v=focus-components-2",
   "./js/ui.js?v=rotation-9",
   "./js/storage.js?v=safari-idb-save-2",
-  "./js/connectors.js?v=connector-graph-1",
-  "./js/components.js?v=per-component-snapping-1",
+  "./js/connectors.js?v=disconnect-connections-1",
+  "./js/components.js?v=disconnect-connections-1",
   "./js/main.js?v=local-storage-autosave-1",
   "./js/register-sw.js?v=sw-cleanup-1"
 ];
