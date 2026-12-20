@@ -527,6 +527,13 @@
         '</div>' +
       '</div>';
     workspace.appendChild(controlDock);
+    const connectionManager = document.createElement("section");
+    connectionManager.id = "selected-component-connections";
+    connectionManager.dir = "rtl";
+    connectionManager.style.cssText = "display:grid;gap:6px;margin-top:8px;padding:9px;border:1px solid #3b4b5d;border-radius:10px;background:rgba(20,30,40,.82);";
+    connectionManager.innerHTML = '<strong>חיבורים של הרכיב</strong><div id="selected-connections-list" style="display:grid;gap:6px"></div><small>ניתוק מבטל את הקשר בלבד. הרכיבים והצינור נשארים בסצנה.</small>';
+    controlDock.appendChild(connectionManager);
+    const selectedConnectionsList = connectionManager.querySelector("#selected-connections-list");
     deleteButton = controlDock.querySelector("#delete-selected-component");
     let manualStep = 0.25;
     const selectedName = controlDock.querySelector("#manual-selected-name");
@@ -558,10 +565,59 @@
       scheduleSave();
     });
 
+    function refreshConnectionManager() {
+      if (!selectedConnectionsList) return;
+      selectedConnectionsList.innerHTML = "";
+      const selectedId = selected && selected.userData ? String(selected.userData.componentId || "") : "";
+      const allConnections = window.SimulationConnectors
+        ? window.SimulationConnectors.getConnections()
+        : [];
+      const related = allConnections.filter(function (connection) {
+        return connection.a.componentId === selectedId || connection.b.componentId === selectedId;
+      });
+      if (!related.length) {
+        const empty = document.createElement("small");
+        empty.textContent = "אין חיבורים פעילים לרכיב הנבחר.";
+        selectedConnectionsList.appendChild(empty);
+        return;
+      }
+      const componentsById = new Map(getSceneComponents().map(function (object) {
+        return [String(object.userData.componentId), object];
+      }));
+      related.forEach(function (connection) {
+        const otherId = connection.a.componentId === selectedId
+          ? connection.b.componentId
+          : connection.a.componentId;
+        const other = componentsById.get(otherId);
+        const otherName = other && other.userData.displayName
+          ? other.userData.displayName
+          : "רכיב";
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = "נתק חיבור אל " + otherName;
+        button.setAttribute("aria-label", "נתק את החיבור אל " + otherName);
+        button.style.cssText = "padding:9px;border:1px solid #a56b45;border-radius:8px;background:#3a2a20;color:#fff;text-align:right;";
+        button.addEventListener("click", function () {
+          if (!window.confirm("לנתק את החיבור אל " + otherName + "? הרכיבים והצינור לא יימחקו.")) return;
+          if (!window.SimulationConnectors.removeConnection(connection.id)) {
+            dockStatus.textContent = "החיבור כבר אינו קיים.";
+            refreshConnectionManager();
+            return;
+          }
+          dockStatus.textContent = "החיבור נותק. הרכיבים והצינור נשארו במקומם.";
+          scheduleSave();
+          refreshConnectionManager();
+          refreshManualDock();
+        });
+        selectedConnectionsList.appendChild(button);
+      });
+    }
+
     function refreshManualDock() {
       if (!selected) { controlDock.hidden = true; return; }
       controlDock.hidden = false;
       selectedName.textContent = selected.userData.displayName || "רכיב";
+      refreshConnectionManager();
       deleteButton.textContent = "מחק " + (selected.userData.displayName || "רכיב");
       const snapEnabledForSelected = isSnapEnabled(selected);
       snapToggle.setAttribute("aria-pressed", String(snapEnabledForSelected));
