@@ -98,14 +98,17 @@
   }
 
   function watchRegistration(registration) {
-    registrationRef = registration;\n    reportStatus("נרשם בהצלחה. controller=" + Boolean(navigator.serviceWorker.controller) + ", waiting=" + Boolean(registration.waiting) + ", active=" + Boolean(registration.active));
+    registrationRef = registration;
+    reportStatus("נרשם בהצלחה. controller=" + Boolean(navigator.serviceWorker.controller) + ", waiting=" + Boolean(registration.waiting) + ", active=" + Boolean(registration.active));
     if (registration.waiting && navigator.serviceWorker.controller) {
       showUpdatePrompt(registration);
     }
     registration.addEventListener("updatefound", function () {
       var installing = registration.installing;
-      if (!installing) { reportStatus("זוהה עדכון, אך אין worker בתהליך התקנה.", true); return; }\n      reportStatus("נמצא עדכון חדש; מצב התקנה: " + installing.state);
-      installing.addEventListener("statechange", function () {\n        reportStatus("מצב התקנת העדכון: " + installing.state);
+      if (!installing) { reportStatus("זוהה עדכון, אך אין worker בתהליך התקנה.", true); return; }
+      reportStatus("נמצא עדכון חדש; מצב התקנה: " + installing.state);
+      installing.addEventListener("statechange", function () {
+        reportStatus("מצב התקנת העדכון: " + installing.state);
         if (installing.state === "installed" && navigator.serviceWorker.controller) {
           showUpdatePrompt(registration);
         }
