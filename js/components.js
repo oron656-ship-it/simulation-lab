@@ -277,6 +277,8 @@
           manualMode: manualMode,
           snapEnabled: true, // Legacy fallback for projects saved before per-component snapping.
           manualStep: manualStep,
+          movementScope: movementScope,
+          rotationScope: rotationScope,
           activeAxes: Array.from(activeAxes)
         }
       };
@@ -448,6 +450,14 @@
               button.setAttribute("aria-pressed", String(button.getAttribute("data-manual-mode") === manualMode));
             });
           }
+          if (["single", "direct", "all"].includes(data.editor.movementScope)) {
+            movementScope = data.editor.movementScope;
+            movementScopeSelect.value = movementScope;
+          }
+          if (["single", "direct", "all"].includes(data.editor.rotationScope)) {
+            rotationScope = data.editor.rotationScope;
+            rotationScopeSelect.value = rotationScope;
+          }
           if (Number.isFinite(data.editor.manualStep) && data.editor.manualStep > 0) {
             manualStep = Math.max(0.25, data.editor.manualStep);
             controlDock.querySelectorAll("[data-step]").forEach(function (button) {
@@ -507,6 +517,10 @@
     controlDock.innerHTML =
       '<div class="manual-dock-title"><strong>שליטה ידנית</strong><span id="manual-selected-name">רכיב נבחר</span><button type="button" id="snap-toggle" aria-pressed="true">הצמדה פעילה</button></div>' +
       '<div class="manual-dock-actions"><button type="button" id="delete-selected-component" class="manual-delete-button">מחק רכיב נבחר</button><div class="manual-transform-space" aria-label="מערכת צירים"><button type="button" data-transform-space="local" aria-pressed="true">מקומי</button><button type="button" data-transform-space="global" aria-pressed="false">גלובלי</button></div></div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0">' +
+        '<label style="display:grid;gap:4px">היקף הזזה<select id="movement-scope"><option value="single">רכיב בודד</option><option value="direct">מחוברים ישירות</option><option value="all">כל המערכת</option></select></label>' +
+        '<label style="display:grid;gap:4px">היקף סיבוב<select id="rotation-scope"><option value="single">רכיב בודד</option><option value="direct">מחוברים ישירות</option><option value="all">כל המערכת</option></select></label>' +
+      '</div>' +
       '<div class="manual-dock-layout">' +
         '<div class="manual-dock-left">' +
           '<strong>הזזה</strong><div class="manual-dpad">' +
@@ -538,6 +552,20 @@
     const reconnectButton = connectionManager.querySelector("#reconnect-selected-component");
     deleteButton = controlDock.querySelector("#delete-selected-component");
     let manualStep = 0.25;
+    let movementScope = "single";
+    let rotationScope = "single";
+    const movementScopeSelect = controlDock.querySelector("#movement-scope");
+    const rotationScopeSelect = controlDock.querySelector("#rotation-scope");
+    movementScopeSelect.addEventListener("change", function () {
+      movementScope = ["single", "direct", "all"].includes(movementScopeSelect.value) ? movementScopeSelect.value : "single";
+      dockStatus.textContent = "היקף ההזזה עודכן.";
+      scheduleSave();
+    });
+    rotationScopeSelect.addEventListener("change", function () {
+      rotationScope = ["single", "direct", "all"].includes(rotationScopeSelect.value) ? rotationScopeSelect.value : "single";
+      dockStatus.textContent = "היקף הסיבוב עודכן.";
+      scheduleSave();
+    });
     const selectedName = controlDock.querySelector("#manual-selected-name");
     const heightValue = controlDock.querySelector("#manual-height-value");
     const scaleRange = controlDock.querySelector("#manual-scale-range");
@@ -822,9 +850,61 @@
     }
 
     function rejectConnectedEdit() {
-      manualStatus.textContent = "הרכיב מחובר למכלול. כדי לשמור על החיבורים, אי אפשר לשנות אותו בנפרד.";
+      manualStatus.textContent = "שינוי גודל של רכיב מחובר בנפרד אינו זמין כרגע.";
       dockStatus.textContent = manualStatus.textContent;
       return false;
+    }
+
+    function getTransformTargets(scope) {
+      if (!selected) return [];
+      if (scope === "single" || !window.SimulationConnectors) return [selected];
+      const items = getSceneComponents();
+      const byId = new Map(items.map(function (item) { return [String(item.userData.componentId), item]; }));
+      const start = String(selected.userData.componentId);
+      const adjacency = new Map();
+      window.SimulationConnectors.getConnections().forEach(function (connection) {
+        const a = String(connection.a.componentId), b = String(connection.b.componentId);
+        if (!adjacency.has(a)) adjacency.set(a, new Set());
+        if (!adjacency.has(b)) adjacency.set(b, new Set());
+        adjacency.get(a).add(b); adjacency.get(b).add(a);
+      });
+      if (scope === "direct") return [selected].concat(Array.from(adjacency.get(start) || []).map(function (id) { return byId.get(id); }).filter(Boolean));
+      const seen = new Set([start]), queue = [start];
+      while (queue.length) (adjacency.get(queue.shift()) || new Set()).forEach(function (id) {
+        if (!seen.has(id)) { seen.add(id); queue.push(id); }
+      });
+      return Array.from(seen).map(function (id) { return byId.get(id); }).filter(Boolean);
+    }
+
+    function keepTransformGroupAboveFloor(objects) {
+      sceneApi.scene.updateMatrixWorld(true);
+      let lowest = Infinity;
+      objects.forEach(function (object) {
+        object.updateMatrixWorld(true);
+        const bounds = new THREE.Box3().setFromObject(object);
+        if (Number.isFinite(bounds.min.y)) lowest = Math.min(lowest, bounds.min.y);
+      });
+      if (Number.isFinite(lowest) && lowest < 0) objects.forEach(function (object) {
+        object.position.y -= lowest;
+        object.updateMatrixWorld(true);
+      });
+    }
+
+    function moveTransformGroup(objects, delta) {
+      objects.forEach(function (object) { object.position.add(delta); });
+      keepTransformGroupAboveFloor(objects);
+    }
+
+    function rotateTransformGroup(objects, radians) {
+      if (!selected || !objects.length) return;
+      const pivot = selected.position.clone();
+      const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), radians);
+      objects.forEach(function (object) {
+        object.position.sub(pivot).applyQuaternion(rotation).add(pivot);
+        object.quaternion.premultiply(rotation);
+        object.updateMatrixWorld(true);
+      });
+      keepTransformGroupAboveFloor(objects);
     }
 
     function applyManualChange(message) {
@@ -840,22 +920,22 @@
     controlDock.querySelectorAll("[data-move]").forEach(function (button) {
       button.addEventListener("click", function () {
         if (!selected) return;
-        if (isComponentConnected(selected)) return rejectConnectedEdit();
         const direction = button.getAttribute("data-move");
         const axis = direction.charAt(0) === "x" ? "x" : "z";
         const stepDirection = direction.endsWith("+") ? 1 : -1;
         const localXDirection = axis === "x" && getTransformSpace() === "local" ? -1 : 1;
-        selected.position[axis] += stepDirection * localXDirection * manualStep;
-        applyManualChange("המיקום עודכן.");
+        const delta = new THREE.Vector3();
+        delta[axis] = stepDirection * localXDirection * manualStep;
+        moveTransformGroup(getTransformTargets(movementScope), delta);
+        applyManualChange(movementScope === "single" ? "המיקום עודכן." : "הרכיבים בקבוצה הוזזו יחד.");
       });
     });
     controlDock.querySelectorAll("[data-lift]").forEach(function (button) {
       button.addEventListener("click", function () {
         if (!selected) return;
-        if (isComponentConnected(selected)) return rejectConnectedEdit();
         const direction = Number(button.dataset.lift);
-        selected.position.y = THREE.MathUtils.clamp(selected.position.y + direction * manualStep, 0, 50);
-        applyManualChange(direction > 0 ? "הרכיב הורם בלי לשנות את מידותיו." : "הרכיב הונמך בלי לשנות את מידותיו.");
+        moveTransformGroup(getTransformTargets(movementScope), new THREE.Vector3(0, direction * manualStep, 0));
+        applyManualChange(direction > 0 ? "הרכיב או הקבוצה הורמו." : "הרכיב או הקבוצה הונמכו.");
       });
     });
     controlDock.querySelectorAll("[data-height]").forEach(function (button) {
@@ -891,9 +971,8 @@
     controlDock.querySelectorAll("[data-rotate]").forEach(function (button) {
       button.addEventListener("click", function () {
         if (!selected) return;
-        if (isComponentConnected(selected)) return rejectConnectedEdit();
-        selected.rotation.y += THREE.MathUtils.degToRad(Number(button.dataset.rotate));
-        applyManualChange("הסיבוב עודכן.");
+        rotateTransformGroup(getTransformTargets(rotationScope), THREE.MathUtils.degToRad(Number(button.dataset.rotate)));
+        applyManualChange(rotationScope === "single" ? "הסיבוב עודכן." : "הקבוצה הסתובבה סביב הרכיב הנבחר.");
       });
     });
     controlDock.querySelectorAll("[data-step]").forEach(function (button) {
@@ -1063,10 +1142,6 @@
 
     function onTransformDown(event) {
       if (event.button !== undefined && event.button !== 0) return;
-      if (selected && isComponentConnected(selected)) {
-        rejectConnectedEdit();
-        return;
-      }
       const ray = makeRay(event);
       if (selected && gizmo) {
         const handleHit = ray.intersectObjects(gizmoHandles, false).find(function (item) {
@@ -1076,11 +1151,14 @@
           const data = handleHit.object.userData;
           const axisVector = new THREE.Vector3(data.axis === "x" ? 1 : 0, data.axis === "y" ? 1 : 0, data.axis === "z" ? -1 : 0);
           if (getTransformSpace() === "local") axisVector.applyQuaternion(selected.quaternion).normalize();
+          if (data.mode === "scale" && isComponentConnected(selected)) return rejectConnectedEdit();
+          const moveTargets = data.mode === "move" ? getTransformTargets(movementScope) : [selected];
           dragState = {
             pointerId: event.pointerId, mode: data.mode, axis: data.axis,
             startX: event.clientX, startY: event.clientY,
             startPosition: selected.position.clone(), startValue: selected.scale[data.axis],
-            axisWorld: axisVector, screenAxis: projectedAxis(axisVector)
+            axisWorld: axisVector, screenAxis: projectedAxis(axisVector),
+            groupTransforms: moveTargets.map(function (object) { return { object: object, position: object.position.clone() }; })
           };
         }
       }
@@ -1095,7 +1173,9 @@
           if (ray.ray.intersectPlane(plane, point)) {
             dragState = {
               pointerId: event.pointerId, mode: "freeMove", plane: plane,
-              offset: selected.position.clone().sub(point)
+              offset: selected.position.clone().sub(point),
+              startPosition: selected.position.clone(),
+              groupTransforms: getTransformTargets(movementScope).map(function (object) { return { object: object, position: object.position.clone() }; })
             };
           }
         }
@@ -1113,8 +1193,14 @@
       if (dragState.mode === "freeMove") {
         const point = new THREE.Vector3();
         if (makeRay(event).ray.intersectPlane(dragState.plane, point)) {
-          selected.position.x = THREE.MathUtils.clamp(point.x + dragState.offset.x, -50, 50);
-          selected.position.z = THREE.MathUtils.clamp(point.z + dragState.offset.z, -50, 50);
+          const targetPosition = new THREE.Vector3(
+            THREE.MathUtils.clamp(point.x + dragState.offset.x, -50, 50),
+            dragState.startPosition.y,
+            THREE.MathUtils.clamp(point.z + dragState.offset.z, -50, 50)
+          );
+          const delta = targetPosition.sub(dragState.startPosition);
+          dragState.groupTransforms.forEach(function (item) { item.object.position.copy(item.position).add(delta); });
+          keepTransformGroupAboveFloor(dragState.groupTransforms.map(function (item) { return item.object; }));
         }
       } else {
         const rect = canvas.getBoundingClientRect();
@@ -1123,15 +1209,19 @@
         const distance = sceneApi.camera.position.distanceTo(selected.position);
         const worldPerPixel = (2 * Math.tan(THREE.MathUtils.degToRad(sceneApi.camera.fov / 2)) * distance) / Math.max(1, rect.height);
         if (dragState.mode === "move") {
-          const nextPosition = dragState.startPosition.clone().addScaledVector(dragState.axisWorld, pixels * worldPerPixel);
-          selected.position.copy(nextPosition.clamp(new THREE.Vector3(-50, -50, -50), new THREE.Vector3(50, 50, 50)));
+          const delta = dragState.axisWorld.clone().multiplyScalar(pixels * worldPerPixel);
+          dragState.groupTransforms.forEach(function (item) {
+            item.object.position.copy(item.position).add(delta).clamp(new THREE.Vector3(-50, -50, -50), new THREE.Vector3(50, 50, 50));
+          });
+          keepTransformGroupAboveFloor(dragState.groupTransforms.map(function (item) { return item.object; }));
         } else {
           selected.scale[dragState.axis] = THREE.MathUtils.clamp(dragState.startValue + pixels * worldPerPixel, 0.08, 20);
           updateDimensionReadout();
         }
       }
       enforceFloorClearance(selected);
-      if (dragState.mode === "freeMove" || dragState.mode === "move") snapToNearestPort();
+      if ((dragState.mode === "freeMove" || dragState.mode === "move") &&
+          movementScope === "single" && !isComponentConnected(selected)) snapToNearestPort();
       updateProperties();
       if (selectionBox) selectionBox.update();
       updateGizmo();
@@ -1145,7 +1235,9 @@
       const completedMode = completedDrag.mode;
       dragState = null;
       const snapMessage = completedMode === "freeMove" || completedMode === "move"
-        ? finalizeSnapping(completedDrag.initialTransform)
+        ? (movementScope === "single" && !isComponentConnected(selected)
+          ? finalizeSnapping(completedDrag.initialTransform)
+          : "ההזזה הסתיימה. הקשרים הקיימים נשמרו.")
         : "שינוי הגודל הסתיים.";
       enforceFloorClearance(selected);
       window.__simulationComponentDragging = false;
@@ -1399,11 +1491,12 @@
     properties.querySelectorAll("[data-position]").forEach(function (input) {
       input.addEventListener("change", function () {
         if (!selected) return;
-        if (isComponentConnected(selected)) { rejectConnectedEdit(); updateProperties(); return; }
         const axis = input.getAttribute("data-position");
         const value = Number(input.value);
         if (!Number.isFinite(value)) return updateProperties();
-        selected.position[axis] = Math.max(-50, Math.min(50, value));
+        const delta = new THREE.Vector3();
+        delta[axis] = Math.max(-50, Math.min(50, value)) - selected.position[axis];
+        moveTransformGroup(getTransformTargets(movementScope), delta);
         enforceFloorClearance(selected);
         if (selectionBox) selectionBox.update();
         updateGizmo();
@@ -1412,10 +1505,10 @@
     });
     properties.querySelector('[data-rotation="y"]').addEventListener("change", function (event) {
       if (!selected) return;
-      if (isComponentConnected(selected)) { rejectConnectedEdit(); updateProperties(); return; }
       const value = Number(event.target.value);
       if (!Number.isFinite(value)) return updateProperties();
-      selected.rotation.y = THREE.MathUtils.degToRad(value % 360);
+      const targetRadians = THREE.MathUtils.degToRad(value % 360);
+      rotateTransformGroup(getTransformTargets(rotationScope), targetRadians - selected.rotation.y);
       if (selectionBox) selectionBox.update();
       updateGizmo();
       scheduleSave();
