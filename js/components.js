@@ -521,7 +521,7 @@
         '<label style="display:grid;gap:4px">היקף הזזה<select id="movement-scope"><option value="single">רכיב בודד</option><option value="direct">מחוברים ישירות</option><option value="all">כל המערכת</option></select></label>' +
         '<label style="display:grid;gap:4px">היקף סיבוב<select id="rotation-scope"><option value="single">רכיב בודד</option><option value="direct">מחוברים ישירות</option><option value="all">כל המערכת</option></select></label>' +
       '</div>' +
-      '<div class="manual-dock-layout">'
+      '<div class="manual-dock-layout">' +
         '<div class="manual-dock-left">' +
           '<strong>הזזה</strong><div class="manual-dpad">' +
             '<button type="button" data-move="z-" aria-label="קדימה">▲</button>' +
