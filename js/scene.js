@@ -91,6 +91,8 @@
     let animationFrameId = 0;
     let balanceResetTimer = 0;
     let renderErrorReported = false;
+    const renderUpdaters = new Set();
+    const sceneDisposers = new Set();
 
     const runtimeStatus = document.createElement("div");
     runtimeStatus.setAttribute("role", "status");
@@ -184,6 +186,10 @@
           // Keep the cube upright: rotate only around the vertical Y axis.
           cube.rotation.y += delta * 0.55;
         }
+        renderUpdaters.forEach(function (updater) {
+          try { updater(time, delta); }
+          catch (error) { console.error("Scene render updater failed:", error); }
+        });
         renderer.render(scene, camera);
         if (running && !contextLost && isPageVisible()) {
           animationFrameId = window.requestAnimationFrame(animate);
@@ -209,6 +215,16 @@
       scene: scene,
       camera: camera,
       renderer: renderer,
+      addUpdater: function (callback) {
+        if (typeof callback !== "function") return function () {};
+        renderUpdaters.add(callback);
+        return function () { renderUpdaters.delete(callback); };
+      },
+      addDisposer: function (callback) {
+        if (typeof callback !== "function") return function () {};
+        sceneDisposers.add(callback);
+        return function () { sceneDisposers.delete(callback); };
+      },
       focusOn: function (object) { cameraController.focusOn(object); },
       getViewTarget: function () { return cameraController.getTarget(); },
       cube: cube,
@@ -233,6 +249,11 @@
       },
       dispose: function () {
         pauseAnimation();
+        sceneDisposers.forEach(function (dispose) {
+          try { dispose(); } catch (error) { console.error("Scene disposer failed:", error); }
+        });
+        sceneDisposers.clear();
+        renderUpdaters.clear();
         canvas.removeEventListener("webglcontextlost", onContextLost, false);
         canvas.removeEventListener("webglcontextrestored", onContextRestored, false);
         document.removeEventListener("visibilitychange", onVisibilityChange);

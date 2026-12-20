@@ -17,6 +17,7 @@
       if (!sceneApi || !sceneApi.renderer || !sceneApi.scene || !sceneApi.camera) {
         throw new Error("יצירת סביבת התלת־ממד נכשלה: חסרים רכיבי סצנה, מצלמה או Renderer.");
       }
+      if (window.SimulationConnectionVisuals) window.SimulationConnectionVisuals.create(sceneApi);
       if (window.SimulationComponents) window.SimulationComponents.initialize(sceneApi);
     } catch (error) {
       console.error("Simulation Lab startup failed:", error);
