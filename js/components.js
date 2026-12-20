@@ -531,9 +531,10 @@
     connectionManager.id = "selected-component-connections";
     connectionManager.dir = "rtl";
     connectionManager.style.cssText = "display:grid;gap:6px;margin-top:8px;padding:9px;border:1px solid #3b4b5d;border-radius:10px;background:rgba(20,30,40,.82);";
-    connectionManager.innerHTML = '<strong>חיבורים של הרכיב</strong><button type="button" id="reconnect-selected-component" style="padding:9px;border:1px solid #438cbd;border-radius:8px;background:#18364a;color:#fff">חבר לנקודה פנויה</button><div id="selected-connections-list" style="display:grid;gap:6px"></div><small>אפשר לחבר רכיב מנותק לנקודת חיבור פנויה. החיבור ידרוש אישור.</small>';
+    connectionManager.innerHTML = '<strong>חיבורים של הרכיב</strong><button type="button" id="reconnect-selected-component" style="padding:9px;border:1px solid #438cbd;border-radius:8px;background:#18364a;color:#fff">חבר לנקודה פנויה</button><div id="reconnect-options" style="display:grid;gap:6px"></div><div id="selected-connections-list" style="display:grid;gap:6px"></div><small>בחיבור מחדש של קצה בודד, הרכיב אינו זז והחיבור הקיים נשמר.</small>';
     controlDock.appendChild(connectionManager);
     const selectedConnectionsList = connectionManager.querySelector("#selected-connections-list");
+    const reconnectOptions = connectionManager.querySelector("#reconnect-options");
     const reconnectButton = connectionManager.querySelector("#reconnect-selected-component");
     deleteButton = controlDock.querySelector("#delete-selected-component");
     let manualStep = 0.25;
@@ -569,7 +570,7 @@
     reconnectButton.addEventListener("click", function () {
       if (!selected || !window.SimulationConnectors) return;
       if (isComponentConnected(selected)) {
-        dockStatus.textContent = "הרכיב עדיין מחובר. נתק תחילה את החיבורים הקיימים לפני חיבור מחדש.";
+        renderReconnectOptions();
         return;
       }
       const match = window.SimulationConnectors.findBestMatch(selected, sceneApi.scene, THREE, SNAP_DISTANCE);
@@ -602,6 +603,72 @@
       refreshManualDock();
       persistNow();
     });
+
+    function renderReconnectOptions() {
+      if (!selected || !reconnectOptions || !window.SimulationConnectors) return;
+      reconnectOptions.innerHTML = "";
+      const connections = window.SimulationConnectors.getConnections();
+      const componentId = String(selected.userData.componentId || "");
+      const ports = selected.userData.connectorPorts || [];
+      const freePorts = ports.filter(function (port) {
+        return !connections.some(function (connection) {
+          return (connection.a.componentId === componentId && connection.a.portId === port.id) ||
+            (connection.b.componentId === componentId && connection.b.portId === port.id);
+        });
+      });
+      if (!freePorts.length) {
+        const note = document.createElement("small");
+        note.textContent = "אין קצה פנוי ברכיב הזה.";
+        reconnectOptions.appendChild(note);
+        return;
+      }
+      const heading = document.createElement("small");
+      heading.textContent = "בחר את הקצה המנותק שברצונך לחבר:";
+      reconnectOptions.appendChild(heading);
+      freePorts.forEach(function (sourcePort, sourceIndex) {
+        const sourceButton = document.createElement("button");
+        sourceButton.type = "button";
+        sourceButton.textContent = "בחר קצה " + (sourceIndex + 1);
+        sourceButton.style.cssText = "padding:8px;border:1px solid #438cbd;border-radius:8px;background:#18364a;color:#fff;text-align:right;";
+        sourceButton.addEventListener("click", function () {
+          reconnectOptions.querySelectorAll("[data-reconnect-target]").forEach(function (node) { node.remove(); });
+          const matches = window.SimulationConnectors.findMatchesForPort(
+            selected, sourcePort.id, sceneApi.scene, THREE, 0.15
+          );
+          if (!matches.length) {
+            const note = document.createElement("small");
+            note.dataset.reconnectTarget = "true";
+            note.textContent = "לא נמצאה נקודת חיבור תואמת במרחק 15 ס״מ ובכיוון מתאים. הקצה המחובר לא יוזז.";
+            reconnectOptions.appendChild(note);
+            return;
+          }
+          matches.forEach(function (match) {
+            const targetButton = document.createElement("button");
+            targetButton.type = "button";
+            targetButton.dataset.reconnectTarget = "true";
+            const targetName = match.candidate.userData.displayName || "רכיב";
+            targetButton.textContent = "חבר אל " + targetName + " – נקודה " + (match.targetPortIndex + 1);
+            targetButton.style.cssText = "padding:8px;border:1px solid #438cbd;border-radius:8px;background:#18364a;color:#fff;text-align:right;";
+            targetButton.addEventListener("click", function () {
+              const message = "לחבר את הקצה המנותק אל " + targetName +
+                "? הקצה שכבר מחובר יישאר במקומו והצינור לא יזוז.";
+              if (!window.confirm(message)) return;
+              if (!window.SimulationConnectors.registerConnection(selected, match)) {
+                dockStatus.textContent = "החיבור לא נוצר. ייתכן שנקודת החיבור כבר נתפסה.";
+                renderReconnectOptions();
+                return;
+              }
+              dockStatus.textContent = "הקצה המנותק חובר. הקצה הקודם נשאר במקומו.";
+              reconnectOptions.innerHTML = "";
+              refreshManualDock();
+              persistNow();
+            });
+            reconnectOptions.appendChild(targetButton);
+          });
+        });
+        reconnectOptions.appendChild(sourceButton);
+      });
+    }
 
     function refreshConnectionManager() {
       if (!selectedConnectionsList) return;
@@ -656,6 +723,8 @@
       controlDock.hidden = false;
       selectedName.textContent = selected.userData.displayName || "רכיב";
       refreshConnectionManager();
+      reconnectOptions.innerHTML = "";
+      reconnectButton.textContent = isComponentConnected(selected) ? "בחר קצה מנותק לחיבור" : "חבר רכיב מנותק";
       deleteButton.textContent = "מחק " + (selected.userData.displayName || "רכיב");
       const snapEnabledForSelected = isSnapEnabled(selected);
       snapToggle.setAttribute("aria-pressed", String(snapEnabledForSelected));
