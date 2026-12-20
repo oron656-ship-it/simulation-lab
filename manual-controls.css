@@ -357,3 +357,21 @@
   width: min(152px, calc(100% - 16px));
   max-width: calc(100% - 16px);
 }
+
+
+/* Ensure the manual editor receives taps on iPhone Safari. */
+#workspace #manual-control-dock {
+  position: absolute !important;
+  z-index: 70 !important;
+  pointer-events: auto !important;
+}
+#workspace #manual-control-dock * {
+  pointer-events: auto !important;
+}
+#workspace #manual-control-dock button,
+#workspace #manual-control-dock input {
+  position: relative;
+  z-index: 1;
+  pointer-events: auto !important;
+  touch-action: manipulation !important;
+}
