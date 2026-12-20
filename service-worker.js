@@ -1,7 +1,7 @@
 /* Offline application shell cache. Bump CACHE_VERSION when app assets change. */
 "use strict";
 
-const CACHE_VERSION = "simulation-lab-main-shell-v4-2026-12-20";
+const CACHE_VERSION = "simulation-lab-main-shell-v5-diagnostics-2026-12-20";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -18,13 +18,13 @@ const APP_SHELL = [
   "./js/connectors.js?v=connector-graph-1",
   "./js/components.js?v=manual-directions-both-axes-2",
   "./js/main.js?v=local-storage-autosave-1",
-  "./js/register-sw.js?v=user-approved-update-2"
+  "./js/register-sw.js?v=sw-diagnostics-1"
 ];
 
 self.addEventListener("install", function (event) {
   event.waitUntil((async function () {
     const cache = await caches.open(CACHE_VERSION);
-    await cache.addAll(APP_SHELL);
+    try {\n      await cache.addAll(APP_SHELL);\n    } catch (error) {\n      const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });\n      const detail = error && error.message ? error.message : String(error);\n      clients.forEach(function (client) {\n        client.postMessage({ type: "SW_INSTALL_DIAGNOSTIC", message: detail });\n      });\n      throw error;\n    }
   })());
 });
 
