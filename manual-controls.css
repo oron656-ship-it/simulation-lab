@@ -177,3 +177,16 @@
 .camera-joystick-footer label { display:flex; align-items:center; gap:3px; }
 .camera-joystick-footer input { width:66px; }
 #camera-joystick-show { padding:10px 14px; top:calc(env(safe-area-inset-top,0px) + 12px); }
+
+
+/* Move the complete component library to the opposite side of the camera joystick. */
+#workspace #component-library {
+  left: auto !important;
+  right: 12px !important;
+}
+@media (orientation: landscape) {
+  #workspace #component-library {
+    left: auto !important;
+    right: 12px !important;
+  }
+}
