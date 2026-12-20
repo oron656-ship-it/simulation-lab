@@ -350,3 +350,10 @@
   #workspace #component-library { left: auto !important; right: 10px !important; }
   #manual-control-dock { left: 10px !important; right: auto !important; }
 }
+
+
+/* Keep the joystick panel and its full-width toggle inside the workspace. */
+#camera-joystick-controls {
+  width: min(152px, calc(100% - 16px));
+  max-width: calc(100% - 16px);
+}
