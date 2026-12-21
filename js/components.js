@@ -612,6 +612,7 @@
     const activeAxes = new Set(["x", "y", "z"]);
     const manualStatus = properties.querySelector("#manual-transform-status");
     let gizmo = null;
+    let assemblyBoundsBox = null;
     const gizmoHandles = [];
     const axisColors = { x: 0xff5555, y: 0x55dd88, z: 0x5599ff };
     // Independent manual-control dock. Component-specific layouts can be added later.
@@ -1167,16 +1168,54 @@
       gizmo = null;
       gizmoHandles.length = 0;
     }
+    function getActiveAssemblyObjects() {
+      return activeAssemblyId ? getTransformTargets("single") : [];
+    }
+    function getActiveTransformBounds() {
+      const objects = getActiveAssemblyObjects();
+      const bounds = new THREE.Box3();
+      if (!objects.length) return { bounds: bounds.setFromObject(selected), objects: [selected] };
+      bounds.makeEmpty();
+      objects.forEach(function (object) {
+        object.updateMatrixWorld(true);
+        bounds.union(new THREE.Box3().setFromObject(object));
+      });
+      return { bounds: bounds, objects: objects };
+    }
+    function updateAssemblyBoundsBox() {
+      if (!activeAssemblyId || !selected) {
+        if (assemblyBoundsBox) {
+          sceneApi.scene.remove(assemblyBoundsBox);
+          assemblyBoundsBox.geometry.dispose();
+          assemblyBoundsBox.material.dispose();
+          assemblyBoundsBox = null;
+        }
+        return;
+      }
+      const data = getActiveTransformBounds();
+      if (!assemblyBoundsBox) {
+        assemblyBoundsBox = new THREE.Box3Helper(data.bounds.clone(), 0xffd166);
+        assemblyBoundsBox.material.depthTest = false;
+        assemblyBoundsBox.material.transparent = true;
+        assemblyBoundsBox.material.opacity = 0.95;
+        assemblyBoundsBox.renderOrder = 18;
+        sceneApi.scene.add(assemblyBoundsBox);
+      } else {
+        assemblyBoundsBox.box.copy(data.bounds);
+      }
+      assemblyBoundsBox.updateMatrixWorld(true);
+    }
     function updateGizmo() {
       if (!gizmo || !selected) return;
+      const data = getActiveTransformBounds();
       gizmo.quaternion.copy(getTransformSpace() === "local" ? selected.quaternion : new THREE.Quaternion());
-      const box = new THREE.Box3().setFromObject(selected);
-      const size = box.getSize(new THREE.Vector3());
+      const size = data.bounds.getSize(new THREE.Vector3());
       const reach = Math.max(size.x, size.y, size.z) * 0.5 + 0.35;
-      gizmo.position.copy(selected.position);
-      // Lift the transform gizmo above the floor so horizontal axes remain visible.
-      gizmo.position.y += 0.18;
+      gizmo.position.copy(activeAssemblyId ? data.bounds.getCenter(new THREE.Vector3()) : selected.position);
+      // The group gizmo is placed at the real world-space center of its members.
+      if (!activeAssemblyId) gizmo.position.y += 0.18;
       gizmo.scale.setScalar(Math.max(0.7, Math.min(2.5, reach / 1.48)));
+      updateAssemblyBoundsBox();
     }
     function buildGizmo() {
       disposeGizmo();
@@ -1202,6 +1241,17 @@
         scale.userData = { transformHandle: true, mode: "scale", axis: axis };
         gizmo.add(scale);
         gizmoHandles.push(scale);
+
+        const rotate = new THREE.Mesh(
+          new THREE.TorusGeometry(1.12, 0.025, 8, 64),
+          new THREE.MeshBasicMaterial({ color: color, depthTest: false, transparent: true, opacity: 0.9 })
+        );
+        if (axis === "x") rotate.rotation.y = Math.PI / 2;
+        else if (axis === "y") rotate.rotation.x = Math.PI / 2;
+        rotate.renderOrder = 22;
+        rotate.userData = { transformHandle: true, mode: "rotate", axis: axis };
+        gizmo.add(rotate);
+        gizmoHandles.push(rotate);
       });
       sceneApi.scene.add(gizmo);
       updateGizmo();
@@ -1298,15 +1348,40 @@
           const data = handleHit.object.userData;
           const axisVector = new THREE.Vector3(data.axis === "x" ? 1 : 0, data.axis === "y" ? 1 : 0, data.axis === "z" ? -1 : 0);
           if (getTransformSpace() === "local") axisVector.applyQuaternion(selected.quaternion).normalize();
-          if (data.mode === "scale" && isComponentConnected(selected)) return rejectConnectedEdit();
-          const moveTargets = data.mode === "move" ? getTransformTargets(movementScope) : [selected];
-          dragState = {
-            pointerId: event.pointerId, mode: data.mode, axis: data.axis,
-            startX: event.clientX, startY: event.clientY,
-            startPosition: selected.position.clone(), startValue: selected.scale[data.axis],
-            axisWorld: axisVector, screenAxis: projectedAxis(axisVector),
-            groupTransforms: moveTargets.map(function (object) { return { object: object, position: object.position.clone() }; })
-          };
+          if (data.mode === "scale" && (isComponentConnected(selected) || activeAssemblyId)) return rejectConnectedEdit();
+          const transformTargets = data.mode === "rotate"
+            ? (activeAssemblyId ? getTransformTargets("single") : getTransformTargets(rotationScope))
+            : (data.mode === "move" ? getTransformTargets(movementScope) : [selected]);
+          const groupTransforms = transformTargets.map(function (object) {
+            return { object: object, position: object.position.clone(), quaternion: object.quaternion.clone(), scale: object.scale.clone() };
+          });
+          if (data.mode === "rotate") {
+            const bounds = new THREE.Box3();
+            bounds.makeEmpty();
+            transformTargets.forEach(function (object) {
+              object.updateMatrixWorld(true);
+              bounds.union(new THREE.Box3().setFromObject(object));
+            });
+            const pivot = activeAssemblyId ? bounds.getCenter(new THREE.Vector3()) : selected.position.clone();
+            const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(axisVector, pivot);
+            const startPoint = new THREE.Vector3();
+            if (!ray.ray.intersectPlane(plane, startPoint)) return;
+            const startVector = startPoint.sub(pivot).normalize();
+            if (startVector.lengthSq() < 0.5) return;
+            dragState = {
+              pointerId: event.pointerId, mode: "rotate", axis: data.axis,
+              axisWorld: axisVector, pivot: pivot, rotationPlane: plane,
+              startVector: startVector, groupTransforms: groupTransforms
+            };
+          } else {
+            dragState = {
+              pointerId: event.pointerId, mode: data.mode, axis: data.axis,
+              startX: event.clientX, startY: event.clientY,
+              startPosition: selected.position.clone(), startValue: selected.scale[data.axis],
+              axisWorld: axisVector, screenAxis: projectedAxis(axisVector),
+              groupTransforms: groupTransforms
+            };
+          }
         }
       }
       // Dragging the selected component body moves it freely across the X/Z work plane.
@@ -1337,7 +1412,25 @@
     }
     function onTransformMove(event) {
       if (!dragState || dragState.pointerId !== event.pointerId || !selected) return;
-      if (dragState.mode === "freeMove") {
+      if (dragState.mode === "rotate") {
+        const point = new THREE.Vector3();
+        if (makeRay(event).ray.intersectPlane(dragState.rotationPlane, point)) {
+          const currentVector = point.sub(dragState.pivot).normalize();
+          if (currentVector.lengthSq() > 0.5) {
+            const angle = Math.atan2(
+              dragState.axisWorld.dot(dragState.startVector.clone().cross(currentVector)),
+              THREE.MathUtils.clamp(dragState.startVector.dot(currentVector), -1, 1)
+            );
+            const rotation = new THREE.Quaternion().setFromAxisAngle(dragState.axisWorld, angle);
+            dragState.groupTransforms.forEach(function (item) {
+              item.object.position.copy(item.position).sub(dragState.pivot).applyQuaternion(rotation).add(dragState.pivot);
+              item.object.quaternion.copy(rotation).multiply(item.quaternion);
+              item.object.updateMatrixWorld(true);
+            });
+            keepTransformGroupAboveFloor(dragState.groupTransforms.map(function (item) { return item.object; }));
+          }
+        }
+      } else if (dragState.mode === "freeMove") {
         const point = new THREE.Vector3();
         if (makeRay(event).ray.intersectPlane(dragState.plane, point)) {
           const targetPosition = new THREE.Vector3(
@@ -1366,9 +1459,9 @@
           updateDimensionReadout();
         }
       }
-      enforceFloorClearance(selected);
+      if (dragState.mode !== "rotate" || !activeAssemblyId) enforceFloorClearance(selected);
       if ((dragState.mode === "freeMove" || dragState.mode === "move") &&
-          movementScope === "single" && !isComponentConnected(selected)) snapToNearestPort();
+          movementScope === "single" && !activeAssemblyId && !isComponentConnected(selected)) snapToNearestPort();
       updateProperties();
       if (selectionBox) selectionBox.update();
       updateGizmo();
@@ -1381,11 +1474,13 @@
       const completedDrag = dragState;
       const completedMode = completedDrag.mode;
       dragState = null;
-      const snapMessage = completedMode === "freeMove" || completedMode === "move"
-        ? (movementScope === "single" && !activeAssemblyId && !isComponentConnected(selected)
-          ? finalizeSnapping(completedDrag.initialTransform)
-          : "ההזזה הסתיימה. הקשרים הקיימים נשמרו.")
-        : "שינוי הגודל הסתיים.";
+      const snapMessage = completedMode === "rotate"
+        ? "הסיבוב התלת־ממדי הסתיים."
+        : (completedMode === "freeMove" || completedMode === "move"
+          ? (movementScope === "single" && !activeAssemblyId && !isComponentConnected(selected)
+            ? finalizeSnapping(completedDrag.initialTransform)
+            : "ההזזה הסתיימה. הקשרים הקיימים נשמרו.")
+          : "שינוי הגודל הסתיים.");
       enforceFloorClearance(selected);
       window.__simulationComponentDragging = false;
       manualStatus.textContent = snapMessage;
@@ -1702,6 +1797,12 @@
         selectionBox.material.dispose();
         selectionBox = null;
       }
+      if (assemblyBoundsBox) {
+        sceneApi.scene.remove(assemblyBoundsBox);
+        assemblyBoundsBox.geometry.dispose();
+        assemblyBoundsBox.material.dispose();
+        assemblyBoundsBox = null;
+      }
       disposeGizmo();
       selected = object || null;
       if (!selected) {
@@ -1845,6 +1946,7 @@
       if (selected) enforceFloorClearance(selected);
       if (selectionBox) selectionBox.update();
       if (gizmo) updateGizmo();
+      else updateAssemblyBoundsBox();
       return originalRender(scene, camera);
     };
 
