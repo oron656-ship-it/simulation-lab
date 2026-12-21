@@ -1693,6 +1693,9 @@
     });
 
     function selectObject(object) {
+      // Any ordinary component selection exits whole-assembly transform mode.
+      // Assembly-row selection explicitly restores its assembly id after this call.
+      activeAssemblyId = null;
       if (selectionBox) {
         sceneApi.scene.remove(selectionBox);
         selectionBox.geometry.dispose();
