@@ -1,7 +1,7 @@
 /* Offline application shell cache. Bump CACHE_VERSION when app assets change. */
 "use strict";
 
-const CACHE_VERSION = "simulation-lab-main-shell-v21-connection-visuals";
+const CACHE_VERSION = "simulation-lab-main-shell-v22-assembly-selection-fix";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -17,7 +17,7 @@ const APP_SHELL = [
   "./js/storage.js?v=safari-idb-save-2",
   "./js/connectors.js?v=selective-end-reconnect-1",
   "./js/connection-visuals.js?v=connection-visuals-stage1-1",
-  "./js/components.js?v=axis-swap-dpad-1",
+  "./js/components.js?v=assembly-selection-sync-2",
   "./js/main.js?v=local-storage-autosave-1",
   "./js/register-sw.js?v=sw-cleanup-1"
 ];
