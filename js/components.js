@@ -2075,9 +2075,10 @@
 
     const originalRender = sceneApi.renderer.render.bind(sceneApi.renderer);
     sceneApi.renderer.render = function (scene, camera) {
-      solveFixedJoints();
-      // Final safety net: keep the selected component above the floor even if another control changes its transform.
+      // Keep the selected component above the floor before solving its attached parts.
       if (selected) enforceFloorClearance(selected);
+      // Apply rigid constraints last so floor correction cannot break a joint.
+      solveFixedJoints();
       if (selectionBox) selectionBox.update();
       if (gizmo) updateGizmo();
       else updateAssemblyBoundsBox();
