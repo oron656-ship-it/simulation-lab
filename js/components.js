@@ -249,6 +249,61 @@
     let saveTimer = null;
     let saveQueue = Promise.resolve();
 
+
+    // Link the existing scene components to the assembly data model without changing the Three.js scene graph.
+    let assemblyModel = window.SimulationAssembly
+      ? window.SimulationAssembly.create({ name: "המכלול הראשי" })
+      : null;
+
+    function syncAssemblyWithScene() {
+      if (!assemblyModel || !window.SimulationAssembly) return null;
+      const objects = [];
+      sceneApi.scene.traverse(function (object) {
+        if (object.userData && object.userData.componentId && object.userData.componentType) objects.push(object);
+      });
+      const byComponentId = new Map();
+      assemblyModel.getNodes().forEach(function (node) {
+        if (node.componentId) byComponentId.set(node.componentId, node);
+      });
+      const liveIds = new Set();
+      objects.forEach(function (object) {
+        const data = object.userData;
+        const componentId = String(data.componentId);
+        liveIds.add(componentId);
+        const nodeData = {
+          name: data.displayName || data.componentType,
+          type: data.componentType,
+          componentId: componentId,
+          transform: {
+            position: object.position.toArray(),
+            rotation: [object.rotation.x, object.rotation.y, object.rotation.z],
+            scale: object.scale.toArray()
+          },
+          properties: { dimensions: Object.assign({}, data.dimensions || {}) },
+          metadata: { displayName: data.displayName || "", source: "scene-component" }
+        };
+        const existing = byComponentId.get(componentId);
+        if (existing) {
+          assemblyModel.updateNode(existing.id, nodeData);
+        } else {
+          assemblyModel.addNode(Object.assign({
+            id: "component:" + componentId,
+            parentId: null
+          }, nodeData));
+        }
+      });
+      assemblyModel.getNodes().forEach(function (node) {
+        if (!node.componentId || liveIds.has(node.componentId)) return;
+        assemblyModel.getNodes().filter(function (child) {
+          return child.parentId === node.id;
+        }).forEach(function (child) {
+          assemblyModel.reparent(child.id, node.parentId || null);
+        });
+        assemblyModel.removeNode(node.id);
+      });
+      return assemblyModel.serialize();
+    }
+
     function collectProjectData() {
       const components = [];
       sceneApi.scene.traverse(function (object) {
@@ -271,6 +326,7 @@
         dataVersion: 1,
         savedAt: new Date().toISOString(),
         components: components,
+        assembly: syncAssemblyWithScene(),
         connections: window.SimulationConnectors ? window.SimulationConnectors.getConnections() : [],
         view: typeof sceneApi.getViewState === "function" ? sceneApi.getViewState() : null,
         editor: {
@@ -380,6 +436,27 @@
       if (data.connections !== undefined && !Array.isArray(data.connections)) {
         return { valid: false, reason: "נתוני החיבורים אינם תקינים." };
       }
+      if (data.assembly !== undefined && data.assembly !== null) {
+        if (!window.SimulationAssembly || typeof window.SimulationAssembly.create !== "function") {
+          return { valid: false, reason: "מודול המכלולים אינו זמין לטעינת נתוני ההרכבה." };
+        }
+        try {
+          const candidateAssembly = window.SimulationAssembly.create({ data: data.assembly });
+          const assemblyValidation = candidateAssembly.validate();
+          if (!assemblyValidation.valid) {
+            return { valid: false, reason: "נתוני המכלול אינם תקינים: " + assemblyValidation.errors.join(" ") };
+          }
+          const linkedIds = new Set();
+          candidateAssembly.getNodes().forEach(function (node) {
+            if (!node.componentId) return;
+            if (linkedIds.has(node.componentId)) throw new Error("רכיב מקושר יותר מפעם אחת למכלול.");
+            linkedIds.add(node.componentId);
+            if (!ids.has(node.componentId)) throw new Error("המכלול מפנה לרכיב שאינו קיים בפרויקט.");
+          });
+        } catch (assemblyError) {
+          return { valid: false, reason: "נתוני המכלול אינם תקינים: " + (assemblyError.message || "שגיאה") };
+        }
+      }
       return { valid: true };
     }
 
@@ -415,6 +492,11 @@
         }
 
         if (data && validateProjectData(data).valid) {
+          if (window.SimulationAssembly) {
+            assemblyModel = data.assembly
+              ? window.SimulationAssembly.create({ data: data.assembly })
+              : window.SimulationAssembly.create({ name: "המכלול הראשי" });
+          }
           data.components.forEach(function (saved) {
             const object = createComponent(saved.type, THREE);
             object.userData.componentId = saved.id;
@@ -440,6 +522,8 @@
         if (window.SimulationConnectors) {
           window.SimulationConnectors.setConnections(data && data.connections, getSceneComponents());
         }
+        // Migrate older saved projects and ensure every live component has an assembly node.
+        syncAssemblyWithScene();
         if (data && data.view && typeof sceneApi.setViewState === "function") {
           sceneApi.setViewState(data.view);
         }
