@@ -1019,7 +1019,16 @@
 
     function rotateTransformGroup(objects, radians) {
       if (!selected || !objects.length) return;
-      const pivot = selected.position.clone();
+      let pivot = selected.position.clone();
+      if (activeAssemblyId) {
+        const bounds = new THREE.Box3();
+        bounds.makeEmpty();
+        objects.forEach(function (object) {
+          object.updateMatrixWorld(true);
+          bounds.union(new THREE.Box3().setFromObject(object));
+        });
+        if (!bounds.isEmpty()) pivot = bounds.getCenter(new THREE.Vector3());
+      }
       const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), radians);
       objects.forEach(function (object) {
         object.position.sub(pivot).applyQuaternion(rotation).add(pivot);
@@ -1656,7 +1665,7 @@
               activeAssemblyId = node.id;
               selectObject(representative);
               activeAssemblyId = node.id;
-              assemblyStatus.textContent = "נבחר המכלול " + node.name + ". הזזה וסיבוב יחולו על כל " + descendants.length + " הרכיבים שבתוכו.";
+              assemblyStatus.textContent = "נבחר המכלול " + node.name + ". הזזה וסיבוב יחולו על כל " + descendants.length + " הרכיבים שבתוכו. גרור טבעת צבעונית לסיבוב סביב הציר המתאים.";
               refreshAssemblyManager();
             });
             row.appendChild(selectGroup);
