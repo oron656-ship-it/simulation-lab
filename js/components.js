@@ -1215,6 +1215,7 @@
       // The group gizmo is placed at the real world-space center of its members.
       if (!activeAssemblyId) gizmo.position.y += 0.18;
       gizmo.scale.setScalar(Math.max(0.7, Math.min(2.5, reach / 1.48)));
+      if (selectionBox) selectionBox.visible = !activeAssemblyId;
       updateAssemblyBoundsBox();
     }
     function buildGizmo() {
