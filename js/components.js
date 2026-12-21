@@ -228,6 +228,7 @@
     const assemblyGroupName = assemblyPanel.querySelector("#assembly-group-name");
     const createAssemblyGroupButton = assemblyPanel.querySelector("#create-assembly-group");
     const checkedAssemblyComponents = new Set();
+    let activeAssemblyId = null;
     properties.querySelectorAll("[data-manual-mode]").forEach(function (button) {
       button.addEventListener("click", function () {
         manualMode = button.getAttribute("data-manual-mode");
@@ -962,6 +963,21 @@
 
     function getTransformTargets(scope) {
       if (!selected) return [];
+      if (activeAssemblyId && assemblyModel) {
+        const componentIds = new Set();
+        const pending = [activeAssemblyId];
+        while (pending.length) {
+          const parentId = pending.shift();
+          assemblyModel.getNodes().filter(function (node) { return node.parentId === parentId; }).forEach(function (node) {
+            if (node.componentId) componentIds.add(String(node.componentId));
+            else pending.push(node.id);
+          });
+        }
+        const members = getSceneComponents().filter(function (object) {
+          return componentIds.has(String(object.userData.componentId));
+        });
+        return members.length ? members : [selected];
+      }
       if (scope === "single" || !window.SimulationConnectors) return [selected];
       const items = getSceneComponents();
       const byId = new Map(items.map(function (item) { return [String(item.userData.componentId), item]; }));
@@ -1366,7 +1382,7 @@
       const completedMode = completedDrag.mode;
       dragState = null;
       const snapMessage = completedMode === "freeMove" || completedMode === "move"
-        ? (movementScope === "single" && !isComponentConnected(selected)
+        ? (movementScope === "single" && !activeAssemblyId && !isComponentConnected(selected)
           ? finalizeSnapping(completedDrag.initialTransform)
           : "ההזזה הסתיימה. הקשרים הקיימים נשמרו.")
         : "שינוי הגודל הסתיים.";
@@ -1474,6 +1490,7 @@
         choose.textContent = (index + 1) + ". " + (object.userData.displayName || "רכיב");
         choose.style.cssText = "flex:1;min-width:0;padding:10px;text-align:right;border:0;border-radius:8px;background:#263747;color:#fff;";
         choose.addEventListener("click", function () {
+          activeAssemblyId = null;
           selectObject(object);
           manager.hidden = true;
           managerStatus.textContent = "הרכיב נבחר בסצנה.";
@@ -1521,15 +1538,38 @@
           const row = document.createElement("div");
           row.style.cssText = "display:flex;align-items:center;gap:7px;padding:8px;border:1px solid #344454;border-radius:10px;background:" + (node.type === "assembly" ? "#202f40" : "#17232f") + ";margin-right:" + Math.min(depth * 14, 42) + "px;";
           if (node.type === "assembly") {
-            const label = document.createElement("strong");
-            label.textContent = "▣ " + node.name;
-            label.style.cssText = "flex:1;min-width:0;";
-            row.appendChild(label);
+            const selectGroup = document.createElement("button");
+            selectGroup.type = "button";
+            selectGroup.textContent = (activeAssemblyId === node.id ? "✓ " : "▣ ") + node.name;
+            selectGroup.style.cssText = "flex:1;min-width:0;padding:7px;text-align:right;border:0;border-radius:7px;background:transparent;color:#fff;font-weight:700;";
+            selectGroup.addEventListener("click", function () {
+              const descendants = [];
+              const pending = [node.id];
+              while (pending.length) {
+                const parentId = pending.shift();
+                assemblyModel.getNodes().filter(function (child) { return child.parentId === parentId; }).forEach(function (child) {
+                  if (child.componentId) descendants.push(child);
+                  else pending.push(child.id);
+                });
+              }
+              const representative = descendants.map(function (child) { return componentObjects.get(child.componentId); }).find(Boolean);
+              if (!representative) {
+                assemblyStatus.textContent = "בתת־המכלול אין כרגע רכיבים זמינים בסצנה.";
+                return;
+              }
+              activeAssemblyId = node.id;
+              selectObject(representative);
+              activeAssemblyId = node.id;
+              assemblyStatus.textContent = "נבחר המכלול " + node.name + ". הזזה וסיבוב יחולו על כל " + descendants.length + " הרכיבים שבתוכו.";
+              refreshAssemblyManager();
+            });
+            row.appendChild(selectGroup);
             const dismantle = document.createElement("button");
             dismantle.type = "button";
             dismantle.textContent = "פירוק קבוצה";
             dismantle.style.cssText = "padding:7px;border:1px solid #8a7046;border-radius:8px;background:#3b3020;color:#fff;";
             dismantle.addEventListener("click", function () {
+              if (activeAssemblyId === node.id) activeAssemblyId = null;
               const children = assemblyModel.getNodes().filter(function (child) { return child.parentId === node.id; });
               children.forEach(function (child) { assemblyModel.reparent(child.id, node.parentId || null); });
               assemblyModel.removeNode(node.id);
@@ -1555,8 +1595,10 @@
             choose.addEventListener("click", function () {
               const object = componentObjects.get(node.componentId);
               if (object) {
+                activeAssemblyId = null;
                 selectObject(object);
-                assemblyStatus.textContent = "הרכיב נבחר בסצנה.";
+                assemblyStatus.textContent = "נבחר רכיב בודד. פעולות שינוי יחולו עליו בהתאם להיקף שנבחר.";
+                refreshAssemblyManager();
               }
             });
             row.appendChild(checkbox);
@@ -1608,6 +1650,7 @@
         assemblyStatus.textContent = "לא נמצאו שני רכיבים תקינים לבחירה.";
         return;
       }
+      activeAssemblyId = null;
       const name = assemblyGroupName.value.trim() || "תת־מכלול חדש";
       const groupId = "assembly-group-" + Date.now() + "-" + Math.floor(Math.random() * 100000);
       assemblyModel.addNode({ id: groupId, name: name, type: "assembly", parentId: null });
@@ -1738,6 +1781,7 @@
         if (node.isMesh && node.userData.parentComponent) targets.push(node);
       });
       const hit = raycaster.intersectObjects(targets, false)[0];
+      activeAssemblyId = null;
       selectObject(hit ? hit.object.userData.parentComponent : null);
     }
     canvas.addEventListener("pointerdown", onCanvasPointerDown);
