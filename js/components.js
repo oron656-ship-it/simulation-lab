@@ -147,7 +147,7 @@
     panel.setAttribute("aria-label", "ספריית רכיבים הנדסיים");
     panel.hidden = true;
     panel.innerHTML =
-      '<div class="component-library-header"><strong>ספריית רכיבים</strong><button type="button" id="open-component-manager">ניהול רכיבים</button><button type="button" id="close-component-library" aria-label="סגור ספרייה">✕</button></div>' +
+      '<div class="component-library-header"><strong>ספריית רכיבים</strong><button type="button" id="open-component-manager">ניהול רכיבים</button><button type="button" id="open-assembly-manager">מבנה מכלולים</button><button type="button" id="close-component-library" aria-label="סגור ספרייה">✕</button></div>' +
       '<p class="component-library-hint">בחר רכיב כדי להוסיף אותו למרחב התלת־ממדי.</p>' +
       '<div class="component-library-grid">' +
       CATALOG.map(function (item) {
@@ -169,6 +169,21 @@
       '<button type="button" id="delete-all-components" style="width:100%;margin-top:12px;padding:12px;border:1px solid #a94444;border-radius:10px;background:#4b2025;color:white">מחק את כל הרכיבים</button>' +
       '<p id="component-manager-status" role="status" style="margin:8px 0 0"></p>';
     workspace.appendChild(manager);
+
+    const assemblyPanel = document.createElement("section");
+    assemblyPanel.id = "assembly-manager";
+    assemblyPanel.dir = "rtl";
+    assemblyPanel.hidden = true;
+    assemblyPanel.setAttribute("aria-label", "מבנה מכלולים");
+    assemblyPanel.style.cssText = "position:absolute;z-index:32;top:calc(env(safe-area-inset-top) + 12px);right:12px;left:12px;max-height:72%;overflow:auto;padding:14px;border:1px solid #46627c;border-radius:16px;background:rgba(10,17,26,.98);color:#e6edf3;touch-action:pan-y;";
+    assemblyPanel.innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><strong>מבנה המכלולים</strong><button type="button" id="close-assembly-manager">סגור</button></div>' +
+      '<p style="margin:8px 0;color:#aebdca">סמן לפחות שני רכיבים כדי ליצור מהם תת־מכלול. הפעולה מארגנת את המבנה בלבד ואינה מזיזה את הרכיבים בסצנה.</p>' +
+      '<label style="display:block;margin:10px 0 6px">שם תת־המכלול <input id="assembly-group-name" type="text" maxlength="60" placeholder="לדוגמה: מערכת קירור" style="width:100%;padding:10px;border-radius:8px;border:1px solid #40536a;background:#111b27;color:#fff"></label>' +
+      '<button type="button" id="create-assembly-group" style="width:100%;padding:11px;border:1px solid #438bd4;border-radius:10px;background:#183b5a;color:#fff">צור תת־מכלול מהרכיבים המסומנים</button>' +
+      '<div id="assembly-tree" style="display:grid;gap:7px;margin-top:12px"></div>' +
+      '<p id="assembly-manager-status" role="status" style="margin:10px 0 0;color:#b8c8d8"></p>';
+    workspace.appendChild(assemblyPanel);
 
     const properties = document.createElement("section");
     properties.id = "object-properties";
@@ -207,6 +222,12 @@
     const managerList = manager.querySelector("#component-manager-list");
     const managerStatus = manager.querySelector("#component-manager-status");
     const openManagerButton = panel.querySelector("#open-component-manager");
+    const openAssemblyButton = panel.querySelector("#open-assembly-manager");
+    const assemblyTree = assemblyPanel.querySelector("#assembly-tree");
+    const assemblyStatus = assemblyPanel.querySelector("#assembly-manager-status");
+    const assemblyGroupName = assemblyPanel.querySelector("#assembly-group-name");
+    const createAssemblyGroupButton = assemblyPanel.querySelector("#create-assembly-group");
+    const checkedAssemblyComponents = new Set();
     properties.querySelectorAll("[data-manual-mode]").forEach(function (button) {
       button.addEventListener("click", function () {
         manualMode = button.getAttribute("data-manual-mode");
@@ -1478,8 +1499,129 @@
       managerStatus.textContent = items.length + " רכיבים בסצנה.";
     }
 
+    function refreshAssemblyManager() {
+      if (!assemblyTree || !assemblyModel) return;
+      syncAssemblyWithScene();
+      const nodes = assemblyModel.getNodes();
+      const componentObjects = new Map(getSceneComponents().map(function (object) {
+        return [String(object.userData.componentId), object];
+      }));
+      const nodesByParent = new Map();
+      nodes.forEach(function (node) {
+        const key = node.parentId || "";
+        if (!nodesByParent.has(key)) nodesByParent.set(key, []);
+        nodesByParent.get(key).push(node);
+      });
+      assemblyTree.innerHTML = "";
+      function renderBranch(parentId, depth) {
+        (nodesByParent.get(parentId || "") || []).forEach(function (node) {
+          const row = document.createElement("div");
+          row.style.cssText = "display:flex;align-items:center;gap:7px;padding:8px;border:1px solid #344454;border-radius:10px;background:" + (node.type === "assembly" ? "#202f40" : "#17232f") + ";margin-right:" + Math.min(depth * 14, 42) + "px;";
+          if (node.type === "assembly") {
+            const label = document.createElement("strong");
+            label.textContent = "▣ " + node.name;
+            label.style.cssText = "flex:1;min-width:0;";
+            row.appendChild(label);
+            const dismantle = document.createElement("button");
+            dismantle.type = "button";
+            dismantle.textContent = "פירוק קבוצה";
+            dismantle.style.cssText = "padding:7px;border:1px solid #8a7046;border-radius:8px;background:#3b3020;color:#fff;";
+            dismantle.addEventListener("click", function () {
+              const children = assemblyModel.getNodes().filter(function (child) { return child.parentId === node.id; });
+              children.forEach(function (child) { assemblyModel.reparent(child.id, node.parentId || null); });
+              assemblyModel.removeNode(node.id);
+              scheduleSave();
+              refreshAssemblyManager();
+              assemblyStatus.textContent = "תת־המכלול פורק; הרכיבים נשארו בסצנה.";
+            });
+            row.appendChild(dismantle);
+          } else if (node.componentId) {
+            const checkbox = document.createElement("input");
+            checkbox.type = "checkbox";
+            checkbox.checked = checkedAssemblyComponents.has(node.componentId);
+            checkbox.setAttribute("aria-label", "סמן " + node.name);
+            checkbox.addEventListener("change", function () {
+              if (checkbox.checked) checkedAssemblyComponents.add(node.componentId);
+              else checkedAssemblyComponents.delete(node.componentId);
+              createAssemblyGroupButton.disabled = checkedAssemblyComponents.size < 2;
+            });
+            const choose = document.createElement("button");
+            choose.type = "button";
+            choose.textContent = node.name;
+            choose.style.cssText = "flex:1;min-width:0;padding:7px;text-align:right;border:0;border-radius:7px;background:transparent;color:#fff;";
+            choose.addEventListener("click", function () {
+              const object = componentObjects.get(node.componentId);
+              if (object) {
+                selectObject(object);
+                assemblyStatus.textContent = "הרכיב נבחר בסצנה.";
+              }
+            });
+            row.appendChild(checkbox);
+            row.appendChild(choose);
+          } else {
+            const label = document.createElement("span");
+            label.textContent = node.name;
+            row.appendChild(label);
+          }
+          assemblyTree.appendChild(row);
+          renderBranch(node.id, depth + 1);
+        });
+      }
+      renderBranch(null, 0);
+      if (!nodes.length) {
+        const empty = document.createElement("p");
+        empty.textContent = "עדיין אין רכיבים במבנה. הוסף רכיבים דרך ספריית הרכיבים.";
+        assemblyTree.appendChild(empty);
+      }
+      createAssemblyGroupButton.disabled = checkedAssemblyComponents.size < 2;
+      assemblyStatus.textContent = nodes.length + " פריטים במבנה; " +
+        nodes.filter(function (node) { return node.type === "assembly"; }).length + " תתי־מכלולים.";
+    }
+
+    openAssemblyButton.addEventListener("click", function () {
+      showLibrary(false);
+      manager.hidden = true;
+      assemblyPanel.hidden = false;
+      refreshAssemblyManager();
+    });
+    assemblyPanel.querySelector("#close-assembly-manager").addEventListener("click", function () {
+      assemblyPanel.hidden = true;
+    });
+    createAssemblyGroupButton.addEventListener("click", function () {
+      if (!assemblyModel) {
+        assemblyStatus.textContent = "מודל המכלולים אינו זמין.";
+        return;
+      }
+      const selectedIds = Array.from(checkedAssemblyComponents);
+      if (selectedIds.length < 2) {
+        assemblyStatus.textContent = "יש לסמן לפחות שני רכיבים.";
+        return;
+      }
+      const liveIds = new Set(getSceneComponents().map(function (object) {
+        return String(object.userData.componentId);
+      }));
+      const validIds = selectedIds.filter(function (id) { return liveIds.has(id); });
+      if (validIds.length < 2) {
+        assemblyStatus.textContent = "לא נמצאו שני רכיבים תקינים לבחירה.";
+        return;
+      }
+      const name = assemblyGroupName.value.trim() || "תת־מכלול חדש";
+      const groupId = "assembly-group-" + Date.now() + "-" + Math.floor(Math.random() * 100000);
+      assemblyModel.addNode({ id: groupId, name: name, type: "assembly", parentId: null });
+      validIds.forEach(function (componentId) {
+        const node = assemblyModel.getNodes().find(function (item) { return item.componentId === componentId; });
+        if (node) assemblyModel.reparent(node.id, groupId);
+      });
+      checkedAssemblyComponents.clear();
+      assemblyGroupName.value = "";
+      scheduleSave();
+      refreshAssemblyManager();
+      assemblyStatus.textContent = "נוצר תת־מכלול: " + name + ". מיקום הרכיבים בסצנה לא השתנה.";
+    });
+
     openManagerButton.addEventListener("click", function () {
       showLibrary(false);
+      assemblyPanel.hidden = true;
       manager.hidden = false;
       refreshComponentManager();
     });
