@@ -1383,7 +1383,10 @@
     canvas.addEventListener("pointercancel", onTransformUp, true);
 
     function showLibrary(show) {
-      if (show) manager.hidden = true;
+      if (show) {
+        manager.hidden = true;
+        assemblyPanel.hidden = true;
+      }
       panel.hidden = !show;
       if (componentsButton) componentsButton.setAttribute("aria-pressed", String(show));
     }
