@@ -1691,13 +1691,23 @@
           } else if (node.componentId) {
             const checkbox = document.createElement("input");
             checkbox.type = "checkbox";
+            checkbox.dataset.componentId = String(node.componentId);
             checkbox.checked = checkedAssemblyComponents.has(node.componentId);
             checkbox.setAttribute("aria-label", "סמן " + node.name);
-            checkbox.addEventListener("change", function () {
-              if (checkbox.checked) checkedAssemblyComponents.add(node.componentId);
-              else checkedAssemblyComponents.delete(node.componentId);
+            function syncCheckedAssemblyComponents() {
+              checkedAssemblyComponents.clear();
+              assemblyTree.querySelectorAll('input[type="checkbox"][data-component-id]:checked').forEach(function (input) {
+                checkedAssemblyComponents.add(input.dataset.componentId);
+              });
               createAssemblyGroupButton.disabled = checkedAssemblyComponents.size < 2;
-            });
+              createAssemblyGroupButton.textContent = checkedAssemblyComponents.size < 2 ?
+                "סמן שני רכיבים כדי ליצור תת־מכלול" :
+                "צור תת־מכלול (" + checkedAssemblyComponents.size + " רכיבים מסומנים)";
+              assemblyStatus.textContent = checkedAssemblyComponents.size +
+                " רכיבים מסומנים. ניתן ליצור מהם תת־מכלול.";
+            }
+            checkbox.addEventListener("click", syncCheckedAssemblyComponents);
+            checkbox.addEventListener("change", syncCheckedAssemblyComponents);
             const choose = document.createElement("button");
             choose.type = "button";
             choose.textContent = node.name;
@@ -1835,6 +1845,10 @@
     });
 
     createAssemblyGroupButton.addEventListener("click", function () {
+      checkedAssemblyComponents.clear();
+      assemblyTree.querySelectorAll('input[type="checkbox"][data-component-id]:checked').forEach(function (input) {
+        checkedAssemblyComponents.add(input.dataset.componentId);
+      });
       if (!assemblyModel) {
         assemblyStatus.textContent = "מודל המכלולים אינו זמין.";
         return;
