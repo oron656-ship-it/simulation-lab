@@ -865,14 +865,16 @@
   #manual-control-dock .manual-dock-heading { display: none !important; }
   #manual-control-dock #manual-dock-center { min-width: 52px; }
 }
-/* v38: undo/redo OUTSIDE the manual dock — fixed floating control in the
-   top-left corner (build-version label is top-right, title/toggles are
-   centered, dock + reopen pill + bottom nav are at the bottom).
-   Safe-area insets keep it clear of the Dynamic Island in landscape.
-   Always visible: selection and menu state never hide it. */
+/* v39: undo/redo OUTSIDE the manual dock, clear of the joystick panel
+   (left column), version label + rotation buttons (right column),
+   update pill (top centre), menu bar and bottom nav.
+   Portrait: top-left, below the update label, above the joystick.
+   Landscape: top centre, below the update pill, between the joystick
+   column and the rotation buttons. Safe-area insets keep it clear of
+   the Dynamic Island. Always visible: selection/menu never hide it. */
 #workspace #history-controls {
   position: absolute !important; z-index: 70 !important;
-  top: calc(env(safe-area-inset-top, 0px) + 10px) !important;
+  top: calc(env(safe-area-inset-top, 0px) + 48px) !important;
   left: calc(env(safe-area-inset-left, 0px) + 10px) !important;
   display: flex; gap: 6px; padding: 4px;
   border: 1px solid #2c4258; border-radius: 999px;
@@ -888,6 +890,13 @@
   touch-action: manipulation;
 }
 #workspace #history-controls button:disabled { opacity: .38; cursor: default; }
+@media (orientation: landscape) {
+  #workspace #history-controls {
+    top: calc(env(safe-area-inset-top, 0px) + 42px) !important;
+    left: 50% !important;
+    transform: translateX(-50%);
+  }
+}
 @media (max-width: 560px) {
   #workspace #history-controls button { min-width: 58px; padding-inline: 6px; }
 }

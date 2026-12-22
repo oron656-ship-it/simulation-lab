@@ -9,6 +9,43 @@
     { id: "pump", name: "משאבה", description: "גוף משאבה ומנוע", category: "מכונות" }
   ];
 
+  // ---- Real flange geometry (v39) ----
+  // Every fluid port is the outer face of a real flange disc: the port
+  // point sits exactly on the mating face plane, the disc and bolts
+  // extend only BACKWARD from that plane, and no body or neck stub
+  // protrudes beyond it. Flange outer diameter is a fixed ratio of the
+  // bore for every component, so when a pipe adapts its bore to a target
+  // port its flange OD adapts to the same OD; matchFlangePair() then
+  // equalises both discs exactly (and aligns the bolt circle) for any
+  // pair, with no adapter or sleeve.
+  const FLANGE_OD_RATIO = 1.55;
+  const FLANGE_THICKNESS = 0.07;
+  const FLANGE_BOLT_COUNT = 8;
+  // Port face positions/axes (local metres) and bore diameters. These are
+  // the single source of truth for both the visible flange and the
+  // connector-port contract, so geometry and solver can never drift.
+  const COMPONENT_PORTS = {
+    tank: [
+      { x: 0.8775, y: 1.02, z: 0, dx: 1, dy: 0, dz: 0, bore: 0.21 },
+      { x: -0.8775, y: 1.02, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.21 },
+      { x: 0, y: 1.02, z: 0.8775, dx: 0, dy: 0, dz: 1, bore: 0.21 },
+      { x: 0, y: 1.02, z: -0.8775, dx: 0, dy: 0, dz: -1, bore: 0.21 },
+      { x: 0, y: 0.01, z: 0, dx: 0, dy: -1, dz: 0, bore: 0.21 }
+    ],
+    pipe: [
+      { x: -1.0, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.26 },
+      { x: 1.0, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, bore: 0.26 }
+    ],
+    valve: [
+      { x: -0.4, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.32 },
+      { x: 0.4, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, bore: 0.32 }
+    ],
+    pump: [
+      { x: -1.13, y: 0.35, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.26 },
+      { x: 0.72, y: 0.35, z: 0, dx: 1, dy: 0, dz: 0, bore: 0.26 }
+    ]
+  };
+
   function createComponent(type, THREE) {
     const group = new THREE.Group();
     group.userData.componentType = type;
@@ -18,6 +55,13 @@
     const metal = new THREE.MeshStandardMaterial({ color: 0x8296a8, metalness: 0.62, roughness: 0.34 });
     const accent = new THREE.MeshStandardMaterial({ color: 0x278bd2, metalness: 0.35, roughness: 0.4 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x263746, metalness: 0.5, roughness: 0.45 });
+    // Flanges are steel, not bright-blue plastic: dark machined disc,
+    // near-black gasket on the face, darker hex bolts, and only a thin
+    // blue identification ring on the rim of a free port.
+    const flangeSteel = new THREE.MeshStandardMaterial({ color: 0x5d6f80, metalness: 0.78, roughness: 0.34 });
+    const gasketMaterial = new THREE.MeshStandardMaterial({ color: 0x161d24, metalness: 0.15, roughness: 0.85 });
+    const boltMaterial = new THREE.MeshStandardMaterial({ color: 0x333f4c, metalness: 0.8, roughness: 0.38 });
+    const boreMaterial = new THREE.MeshStandardMaterial({ color: 0x0b1118, metalness: 0.2, roughness: 0.9 });
 
     function part(geometry, material, x, y, z) {
       const mesh = new THREE.Mesh(geometry, material);
@@ -26,6 +70,77 @@
       mesh.receiveShadow = true;
       group.add(mesh);
       return mesh;
+    }
+
+    // Build one flange whose mating face is the group origin (local z=0)
+    // and whose body extends to local z=-FLANGE_THICKNESS. The group is
+    // then placed on the port point with local +Z along the port axis.
+    function addFlange(spec, index) {
+      const od = spec.bore * FLANGE_OD_RATIO;
+      const flange = new THREE.Group();
+      flange.name = "flange-" + type + "-" + index;
+      flange.userData.flangePortId = type + "-fluid-" + index;
+      flange.userData.flangeBoreDiameter = spec.bore;
+      flange.userData.flangeOuterDiameter = od;
+      flange.userData.flangeThickness = FLANGE_THICKNESS;
+      flange.position.set(spec.x, spec.y, spec.z);
+      flange.quaternion.setFromUnitVectors(
+        new THREE.Vector3(0, 0, 1),
+        new THREE.Vector3(spec.dx, spec.dy, spec.dz).normalize());
+      function flangePart(geometry, material, z, partName) {
+        geometry.rotateX(Math.PI / 2); // cylinder Y axis -> flange Z axis
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.position.z = z;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.userData.flangePart = partName;
+        flange.add(mesh);
+        return mesh;
+      }
+      // One integral disc per flange. The dark "gasket" is only the
+      // material of the disc's own face cap (zero extra thickness, no
+      // separate gasket object): two connected flanges touch directly,
+      // steel face to steel face, with a dark face line between them.
+      flangePart(new THREE.CylinderGeometry(od / 2, od / 2, FLANGE_THICKNESS, 36),
+        [flangeSteel, gasketMaterial, flangeSteel],
+        -FLANGE_THICKNESS / 2, "disc");
+      // Open bore, recessed 1 mm behind the face plane.
+      flangePart(new THREE.CylinderGeometry(spec.bore / 2, spec.bore / 2, 0.004, 28),
+        boreMaterial, -0.003, "bore");
+      // Subtle blue identification ring on the rim (free-port cue only).
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(od / 2 - 0.004, 0.0035, 8, 40), accent);
+      ring.position.z = -FLANGE_THICKNESS + 0.007;
+      ring.userData.flangePart = "accent-ring";
+      flange.add(ring);
+      // Bolt circle: 8 hex studs through the disc, flush with the face
+      // and protruding 20 mm behind it as nuts. One InstancedMesh per
+      // flange keeps the draw-call cost at one per port.
+      const boltLength = FLANGE_THICKNESS + 0.02;
+      const boltGeometry = new THREE.CylinderGeometry(0.011, 0.011, boltLength, 6);
+      boltGeometry.rotateX(Math.PI / 2);
+      // Pre-translate so the geometry bounds match the instanced extent
+      // (face z=0 back to z=-boltLength) for Box3/footprint calculations.
+      boltGeometry.translate(0, 0, -boltLength / 2);
+      const bolts = new THREE.InstancedMesh(boltGeometry, boltMaterial, FLANGE_BOLT_COUNT);
+      bolts.userData.flangePart = "bolts";
+      // Proportional to OD so matched flanges (scaled to a common OD)
+      // have bolt circles of exactly the same radius.
+      const boltCircleRadius = od * 0.44;
+      const boltMatrix = new THREE.Matrix4();
+      for (let i = 0; i < FLANGE_BOLT_COUNT; i += 1) {
+        const angle = (i / FLANGE_BOLT_COUNT) * Math.PI * 2;
+        boltMatrix.makeTranslation(
+          Math.cos(angle) * boltCircleRadius,
+          Math.sin(angle) * boltCircleRadius,
+          0);
+        bolts.setMatrixAt(i, boltMatrix);
+      }
+      bolts.instanceMatrix.needsUpdate = true;
+      bolts.castShadow = true;
+      flange.add(bolts);
+      group.add(flange);
+      return flange;
     }
 
     if (type === "tank") {
@@ -50,50 +165,48 @@
         { x: 0, z: -1, rx: Math.PI / 2 }
       ].forEach(function (port) {
         const direction = new THREE.Vector3(port.x, 0, port.z);
-        const neck = part(new THREE.CylinderGeometry(0.105, 0.105, 0.24, 24),
-          metal, direction.x * 0.70, 1.02, direction.z * 0.70);
+        // Neck ends exactly at the flange back (face 0.8775 - 0.07 =
+        // 0.8075): no stub inside or beyond the flange disc.
+        const neck = part(new THREE.CylinderGeometry(0.105, 0.105, 0.2275, 24),
+          metal, direction.x * 0.69375, 1.02, direction.z * 0.69375);
         neck.rotation.set(port.rx || 0, 0, port.rz || 0);
-        const flange = part(new THREE.CylinderGeometry(0.17, 0.17, 0.075, 24),
-          accent, direction.x * 0.84, 1.02, direction.z * 0.84);
-        flange.rotation.set(port.rx || 0, 0, port.rz || 0);
-        const bore = part(new THREE.CylinderGeometry(0.075, 0.075, 0.012, 24),
-          dark, direction.x * 0.8715, 1.02, direction.z * 0.8715);
-        bore.rotation.set(port.rx || 0, 0, port.rz || 0);
       });
-      // Bottom outlet extends visibly below the tank base and support frame.
+      // Bottom outlet: face flush with the support feet (y=0.01 before
+      // floor offset), neck ends at the flange back (0.01 + 0.07).
       part(new THREE.CylinderGeometry(0.105, 0.105, 0.34, 24), metal, 0, 0.25, 0);
-      part(new THREE.CylinderGeometry(0.17, 0.17, 0.075, 24), accent, 0, 0.065, 0);
-      part(new THREE.CylinderGeometry(0.075, 0.075, 0.012, 24), dark, 0, 0.0335, 0);
       group.userData.dimensions = { diameter: 1.24, height: 2.18, unit: "m" };
     } else if (type === "pipe") {
-      part(new THREE.CylinderGeometry(0.13, 0.13, 2, 24), metal, 0, 0.18, 0).rotation.z = Math.PI / 2;
-      [-0.96, 0.96].forEach(function (x) {
-        part(new THREE.CylinderGeometry(0.2, 0.2, 0.08, 24), accent, x, 0.18, 0).rotation.z = Math.PI / 2;
+      // Body ends at the hub, hub ends at the flange back (x=+-0.93):
+      // nothing of the pipe protrudes into or beyond the flange disc.
+      part(new THREE.CylinderGeometry(0.13, 0.13, 1.72, 24), metal, 0, 0.18, 0).rotation.z = Math.PI / 2;
+      [-1, 1].forEach(function (side) {
+        const hub = part(new THREE.CylinderGeometry(0.165, 0.13, 0.07, 24),
+          metal, side * 0.895, 0.18, 0);
+        hub.rotation.z = side > 0 ? -Math.PI / 2 : Math.PI / 2;
       });
       group.userData.dimensions = { length: 2, diameter: 0.26, unit: "m" };
     } else if (type === "valve") {
-      part(new THREE.CylinderGeometry(0.16, 0.16, 0.72, 24), metal, 0, 0.18, 0).rotation.z = Math.PI / 2;
+      // Body ends at the flange backs (x=+-0.33, faces at +-0.40).
+      part(new THREE.CylinderGeometry(0.16, 0.16, 0.66, 24), metal, 0, 0.18, 0).rotation.z = Math.PI / 2;
       part(new THREE.SphereGeometry(0.29, 24, 16), accent, 0, 0.18, 0);
       part(new THREE.CylinderGeometry(0.045, 0.045, 0.55, 12), metal, 0, 0.62, 0);
       part(new THREE.TorusGeometry(0.22, 0.035, 10, 28), accent, 0, 0.92, 0);
-      // End flanges: outer faces at x=+-0.40, exactly where the ports sit,
-      // so a snapped pipe flange meets them face-to-face (no floating gap).
-      [-0.365, 0.365].forEach(function (x) {
-        part(new THREE.CylinderGeometry(0.24, 0.24, 0.07, 24), accent, x, 0.18, 0).rotation.z = Math.PI / 2;
-      });
       group.userData.dimensions = { length: 0.8, nominalDiameter: 0.32, unit: "m" };
     } else if (type === "pump") {
       part(new THREE.CylinderGeometry(0.42, 0.42, 0.62, 32), accent, 0, 0.35, 0);
-      part(new THREE.CylinderGeometry(0.22, 0.22, 0.34, 24), metal, 0.48, 0.35, 0).rotation.z = Math.PI / 2;
+      // Discharge neck ends at the flange back (face 0.72 - 0.07 = 0.65).
+      part(new THREE.CylinderGeometry(0.13, 0.13, 0.34, 24), metal, 0.48, 0.35, 0).rotation.z = Math.PI / 2;
       part(new THREE.BoxGeometry(0.72, 0.5, 0.62), dark, -0.62, 0.35, 0);
       part(new THREE.CylinderGeometry(0.12, 0.12, 0.28, 20), metal, -0.62, 0.72, 0);
-      // Suction neck + flange on the motor side and a discharge flange on
-      // the volute outlet; outer faces at x=-1.13 and x=0.72 = the ports.
+      // Suction neck ends at the flange back (face -1.13 + 0.07 = -1.06).
       part(new THREE.CylinderGeometry(0.13, 0.13, 0.08, 20), metal, -1.02, 0.35, 0).rotation.z = Math.PI / 2;
-      part(new THREE.CylinderGeometry(0.24, 0.24, 0.07, 24), accent, -1.095, 0.35, 0).rotation.z = Math.PI / 2;
-      part(new THREE.CylinderGeometry(0.24, 0.24, 0.07, 24), accent, 0.685, 0.35, 0).rotation.z = Math.PI / 2;
       group.userData.dimensions = { length: 1.85, width: 0.84, height: 0.9, unit: "m" };
     }
+
+    // One real flange per port, face exactly on the port point.
+    (COMPONENT_PORTS[type] || []).forEach(function (spec, index) {
+      addFlange(spec, index);
+    });
 
     // Move each component geometry so its lowest point is at local Y=0.
     // This makes the component origin represent its contact with the floor.
@@ -105,22 +218,10 @@
       group.updateMatrixWorld(true);
     }
 
-    // Fluid connection points are local-space positions in meters.
-    const snapPoints = {
-      tank: [
-        // Ports sit on the outer mating face of the visible 75 mm outlet flanges.
-        { x: 0.8775, y: 1.02, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" },
-        { x: -0.8775, y: 1.02, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" },
-        { x: 0, y: 1.02, z: 0.8775, dx: 0, dy: 0, dz: 1, kind: "fluid" },
-        { x: 0, y: 1.02, z: -0.8775, dx: 0, dy: 0, dz: -1, kind: "fluid" },
-        { x: 0, y: 0.0275, z: 0, dx: 0, dy: -1, dz: 0, kind: "fluid" }
-      ],
-      pipe: [{ x: -1.0, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 1.0, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }],
-      valve: [{ x: -0.4, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 0.4, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }],
-      pump: [{ x: -1.13, y: 0.35, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 0.72, y: 0.35, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }]
-    };
-    group.userData.snapPoints = (snapPoints[type] || []).map(function (point) {
-      return Object.assign({}, point, { y: point.y - floorOffset });
+    // Fluid connection points are the flange face centres from
+    // COMPONENT_PORTS (single source of truth with the geometry above).
+    group.userData.snapPoints = (COMPONENT_PORTS[type] || []).map(function (point) {
+      return Object.assign({}, point, { kind: "fluid", y: point.y - floorOffset });
     });
     // Every component exposes the same connector-port contract to the shared solver.
     group.userData.connectorPorts = group.userData.snapPoints.map(function (point, index) {
@@ -133,6 +234,9 @@
         gender: "neutral",
         position: [point.x, point.y, point.z],
         axis: [point.dx, point.dy, point.dz],
+        flangeBoreDiameter: point.bore,
+        flangeOuterDiameter: point.bore * FLANGE_OD_RATIO,
+        flangeThickness: FLANGE_THICKNESS,
         engagementDepth: 0,
         visibleInterface: true
       };
@@ -145,6 +249,170 @@
     return group;
   }
 
+
+  // ---- Flange pair matching (pure, also used by Node tests) ----
+  function flangeGroupFor(object, port) {
+    if (!object || !port) return null;
+    let found = null;
+    object.traverse(function (node) {
+      if (!found && node.userData && node.userData.flangePortId === port.id) {
+        found = node;
+      }
+    });
+    return found;
+  }
+
+  // World state of the ACTUAL flange face: position is the flange group
+  // origin (the mating plane), axis its outward normal, and bore/OD are
+  // measured through the component's world transform (scale included).
+  function worldFlangeState(object, port, THREE) {
+    object.updateMatrixWorld(true);
+    const group = flangeGroupFor(object, port);
+    const face = group
+      ? group.getWorldPosition(new THREE.Vector3())
+      : new THREE.Vector3().fromArray(port.position).applyMatrix4(object.matrixWorld);
+    const axis = new THREE.Vector3().fromArray(port.axis)
+      .transformDirection(object.matrixWorld).normalize();
+    // Radial scale: how long a unit vector across the face becomes.
+    const localAxis = new THREE.Vector3().fromArray(port.axis).normalize();
+    const helper = Math.abs(localAxis.y) < 0.9
+      ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+    const u = new THREE.Vector3().crossVectors(localAxis, helper).normalize();
+    const v = new THREE.Vector3().crossVectors(localAxis, u).normalize();
+    const origin = new THREE.Vector3().fromArray(port.position);
+    function scaledLength(direction) {
+      const end = origin.clone().add(direction).applyMatrix4(object.matrixWorld);
+      const start = origin.clone().applyMatrix4(object.matrixWorld);
+      return end.distanceTo(start);
+    }
+    const radialScale = (scaledLength(u) + scaledLength(v)) / 2;
+    const bore = (port.flangeBoreDiameter || 0.26) * radialScale;
+    const baseOd = (port.flangeOuterDiameter || bore * FLANGE_OD_RATIO) * radialScale;
+    const groupScale = group ? Math.abs(group.scale.x) : 1;
+    return {
+      group: group,
+      position: face,
+      axis: axis,
+      boreDiameter: bore,
+      outerDiameter: baseOd * groupScale,
+      baseOuterDiameter: baseOd,
+      thickness: (port.flangeThickness || FLANGE_THICKNESS) *
+        scaledLength(localAxis) * (group ? Math.abs(group.scale.z) : 1)
+    };
+  }
+
+  function setFlangeOuterDiameter(object, port, desiredOd, THREE) {
+    const state = worldFlangeState(object, port, THREE);
+    if (!state.group || !(desiredOd > 0) || !(state.baseOuterDiameter > 0)) return false;
+    const scale = desiredOd / state.baseOuterDiameter;
+    state.group.scale.x = scale;
+    state.group.scale.y = scale;
+    // Thickness follows the matched OD too, so a pipe adapted to a
+    // scaled tank does not keep a thicker disc than the tank flange.
+    const desiredThickness = desiredOd * (FLANGE_THICKNESS / (0.26 * FLANGE_OD_RATIO));
+    if (state.thickness > 0) {
+      state.group.scale.z = desiredThickness / state.thickness;
+    }
+    object.updateMatrixWorld(true);
+    return true;
+  }
+
+  function resetFlange(object, port) {
+    const group = flangeGroupFor(object, port);
+    if (!group) return;
+    group.scale.x = 1;
+    group.scale.y = 1;
+    group.scale.z = 1;
+    object.updateMatrixWorld(true);
+  }
+
+  // Make two mating flanges identical: same outer diameter (from the
+  // larger bore, so neither bore is covered) and bolt circles in phase,
+  // so each stud meets its counterpart at the face plane.
+  function matchFlangePair(objectA, portA, objectB, portB, THREE) {
+    const stateA = worldFlangeState(objectA, portA, THREE);
+    const stateB = worldFlangeState(objectB, portB, THREE);
+    const commonOd = Math.max(stateA.boreDiameter, stateB.boreDiameter) * FLANGE_OD_RATIO;
+    setFlangeOuterDiameter(objectA, portA, commonOd, THREE);
+    setFlangeOuterDiameter(objectB, portB, commonOd, THREE);
+    if (stateA.group && stateB.group) {
+      // Rotate A's flange around its own axis by the smallest angle that
+      // brings its bolt pattern into phase with B's (pattern repeats
+      // every 360/FLANGE_BOLT_COUNT degrees).
+      const refA = new THREE.Vector3(1, 0, 0)
+        .transformDirection(stateA.group.matrixWorld).normalize();
+      const refB = new THREE.Vector3(1, 0, 0)
+        .transformDirection(stateB.group.matrixWorld).normalize();
+      const axisA = stateA.axis;
+      let angle = Math.atan2(
+        new THREE.Vector3().crossVectors(refA, refB).dot(axisA),
+        refA.dot(refB));
+      const period = (Math.PI * 2) / FLANGE_BOLT_COUNT;
+      angle = ((angle % period) + period) % period;
+      if (angle > period / 2) angle -= period;
+      if (Math.abs(angle) > 0.000001) {
+        stateA.group.quaternion.multiply(
+          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), angle));
+        objectA.updateMatrixWorld(true);
+      }
+    }
+    return {
+      outerDiameter: commonOd,
+      a: worldFlangeState(objectA, portA, THREE),
+      b: worldFlangeState(objectB, portB, THREE)
+    };
+  }
+
+  // ---- One straight connection axis (pure, also used by Node tests) ----
+  // Port centreline heights differ a lot by design (tank side port
+  // y=1.01 m, pipe 0.20 m, valve 0.29 m, pump 0.31 m at base scale, and
+  // scaling a tank to 0.6/1.4 moves its side port to 0.61/1.41 m), so a
+  // floor-dragged pipe can never sit on the tank's connection line by
+  // itself. Menu connect therefore aligns in full 3D: the moving
+  // component rotates until its port axis is anti-parallel to the target
+  // axis and translates (lifting/lowering included, never floor-locked)
+  // until the flange faces coincide on that one straight line.
+  function axisMatchMetrics(sourcePosition, targetPosition, targetAxis) {
+    const axis = targetAxis.clone().normalize();
+    const delta = sourcePosition.clone().sub(targetPosition);
+    const axial = delta.dot(axis); // >0: source in front of target face
+    const lateralVector = delta.clone().addScaledVector(axis, -axial);
+    const lateral = lateralVector.length();
+    return {
+      axial: axial,
+      lateral: lateral,
+      distance: delta.length(),
+      // Prefer the port whose straight axis line the moving port is
+      // already closest to; axial gap and height difference matter less
+      // because alignment closes them exactly.
+      score: lateral * 1.5 + Math.max(0, axial) * 0.35 + delta.length() * 0.05
+    };
+  }
+  function alignPortToAxis(object, sourcePort, targetPosition, targetAxis, THREE) {
+    if (!object || !sourcePort) return false;
+    const desiredAxis = targetAxis.clone().negate().normalize();
+    const currentAxis = worldFlangeState(object, sourcePort, THREE).axis;
+    const rotation = new THREE.Quaternion()
+      .setFromUnitVectors(currentAxis, desiredAxis);
+    object.quaternion.premultiply(rotation);
+    object.updateMatrixWorld(true);
+    const sourcePosition = worldFlangeState(object, sourcePort, THREE).position;
+    object.position.add(targetPosition.clone().sub(sourcePosition));
+    object.updateMatrixWorld(true);
+    return true;
+  }
+  // Centreline guide points (world) for a component's ports: one thin
+  // straight segment through each port along its axis.
+  function centerlineGuidePoints(object, THREE) {
+    const points = [];
+    (object.userData.connectorPorts || []).forEach(function (port) {
+      const state = worldFlangeState(object, port, THREE);
+      points.push(
+        state.position.clone().addScaledVector(state.axis, -0.45),
+        state.position.clone().addScaledVector(state.axis, 0.75));
+    });
+    return points;
+  }
 
   // ---- Grid bounds guard (pure math, also used by Node tests) ----
   // The grid is 20 x 20 m: x/z in [-10, 10] (scene.js GridHelper(20, 40)).
@@ -159,7 +427,7 @@
       if (!object) return;
       object.updateMatrixWorld(true);
       object.traverse(function (node) {
-        if (!node.isMesh || !node.visible || !node.geometry) return;
+        if (!node.isMesh || node.isInstancedMesh || !node.visible || !node.geometry) return;
         if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
         const bb = node.geometry.boundingBox;
         if (!bb || bb.isEmpty()) return;
@@ -472,13 +740,185 @@
       }
       return { shifted: shifted, oversize: oversize };
     }
+    // Re-seat saved connections face-to-face (v39). Projects saved by
+    // older versions can hold registered connections whose flange faces
+    // no longer touch (port geometry moved since). For each such
+    // connection, rotate/shift the whole side assembly beyond that edge
+    // (internal connections preserved) until the two flange faces meet
+    // exactly: zero gap, zero penetration, coaxial, same OD, bolts in
+    // phase. No adapter/sleeve is created. Loop connections that cannot
+    // be re-seated without breaking another connection are left as-is.
+    function reseatAllConnections(anchorObject, options) {
+      options = options || {};
+      const anchorId = anchorObject
+        ? String(anchorObject.userData.componentId) : null;
+      if (!window.SimulationConnectors) return { reseated: 0, unseated: 0 };
+      const connections = window.SimulationConnectors.getConnections();
+      if (!connections.length) return { reseated: 0, unseated: 0 };
+      const byId = new Map(getSceneComponents().map(function (object) {
+        return [String(object.userData.componentId), object];
+      }));
+      function portOf(object, portId) {
+        return (object.userData.connectorPorts || []).find(function (port) {
+          return port.id === portId;
+        }) || null;
+      }
+      // Adjacency over fluid connections (removable edge) + fixed joints
+      // (rigid edges that must never be broken by re-seating).
+      const adjacency = new Map();
+      function link(a, b, connectionId) {
+        a = String(a); b = String(b);
+        if (!adjacency.has(a)) adjacency.set(a, []);
+        if (!adjacency.has(b)) adjacency.set(b, []);
+        adjacency.get(a).push({ to: b, connectionId: connectionId });
+        adjacency.get(b).push({ to: a, connectionId: connectionId });
+      }
+      connections.forEach(function (connection) {
+        link(connection.a.componentId, connection.b.componentId, connection.id);
+      });
+      if (assemblyModel) {
+        const nodeById = new Map(assemblyModel.getNodes().map(function (node) {
+          return [node.id, node];
+        }));
+        assemblyModel.getJoints().forEach(function (joint) {
+          const a = nodeById.get(joint.a), b = nodeById.get(joint.b);
+          if (a && b && a.componentId && b.componentId) {
+            link(a.componentId, b.componentId, null);
+          }
+        });
+      }
+      function sideGroup(startId, excludedConnectionId) {
+        const seen = new Set([String(startId)]);
+        const queue = [String(startId)];
+        while (queue.length) {
+          (adjacency.get(queue.shift()) || []).forEach(function (edge) {
+            if (edge.connectionId === excludedConnectionId) return;
+            if (!seen.has(edge.to)) { seen.add(edge.to); queue.push(edge.to); }
+          });
+        }
+        return seen;
+      }
+      let reseated = 0;
+      for (let pass = 0; pass < connections.length * 2 + 2; pass += 1) {
+        let progress = false;
+        connections.forEach(function (connection) {
+          const objectA = byId.get(String(connection.a.componentId));
+          const objectB = byId.get(String(connection.b.componentId));
+          if (!objectA || !objectB) return;
+          const portA = portOf(objectA, connection.a.portId);
+          const portB = portOf(objectB, connection.b.portId);
+          if (!portA || !portB) return;
+          matchFlangePair(objectA, portA, objectB, portB, THREE);
+          if (faceToFaceState(objectA, portA, objectB, portB).ok) return;
+          const sideB = sideGroup(connection.b.componentId, connection.id);
+          if (sideB.has(String(connection.a.componentId))) return; // loop
+          // Anchored re-seat (connected scaling): the scaled component
+          // stays exactly where it is (e.g. tank base on the floor) and
+          // the assembly on the other side of the connection follows it,
+          // so neighbours track the new port height/line.
+          let movingObject = objectB, movingPort = portB;
+          let fixedObject = objectA, fixedPort = portA;
+          let side = sideB;
+          if (anchorId && sideB.has(anchorId)) {
+            side = sideGroup(connection.a.componentId, connection.id);
+            movingObject = objectA; movingPort = portA;
+            fixedObject = objectB; fixedPort = portB;
+          }
+          const group = Array.from(side).map(function (id) { return byId.get(id); })
+            .filter(Boolean);
+          if (!group.length) return;
+          const stateFixed = worldFlangeState(fixedObject, fixedPort, THREE);
+          const stateMoving = worldFlangeState(movingObject, movingPort, THREE);
+          const desiredAxis = stateFixed.axis.clone().negate().normalize();
+          if (stateMoving.axis.dot(desiredAxis) < 0.9995) {
+            const rotation = new THREE.Quaternion()
+              .setFromUnitVectors(stateMoving.axis, desiredAxis);
+            const pivot = stateMoving.position.clone();
+            group.forEach(function (object) {
+              object.position.sub(pivot).applyQuaternion(rotation).add(pivot);
+              object.quaternion.premultiply(rotation);
+              object.updateMatrixWorld(true);
+            });
+          }
+          const delta = worldFlangeState(fixedObject, fixedPort, THREE).position
+            .sub(worldFlangeState(movingObject, movingPort, THREE).position);
+          if (delta.lengthSq() > 0) {
+            group.forEach(function (object) {
+              object.position.add(delta);
+              object.updateMatrixWorld(true);
+            });
+          }
+          matchFlangePair(objectA, portA, objectB, portB, THREE);
+          if (faceToFaceState(objectA, portA, objectB, portB).ok) {
+            reseated += 1;
+            progress = true;
+          }
+        });
+        if (!progress) break;
+      }
+      // Lift whole assemblies above the floor as units (contact kept),
+      // unless the caller validates floor clearance itself and rejects
+      // the change instead (connected scaling must not float the tank).
+      const remaining = options.liftAboveFloor === false
+        ? new Set() : new Set(getSceneComponents());
+      while (remaining.size) {
+        const first = remaining.values().next().value;
+        const closure = boundsClosure([first]);
+        closure.forEach(function (object) { remaining.delete(object); });
+        keepTransformGroupAboveFloor(closure);
+      }
+      let unseated = 0;
+      connections.forEach(function (connection) {
+        const objectA = byId.get(String(connection.a.componentId));
+        const objectB = byId.get(String(connection.b.componentId));
+        if (!objectA || !objectB) return;
+        const portA = portOf(objectA, connection.a.portId);
+        const portB = portOf(objectB, connection.b.portId);
+        if (portA && portB &&
+            !faceToFaceState(objectA, portA, objectB, portB).ok) unseated += 1;
+      });
+      return { reseated: reseated, unseated: unseated };
+    }
+    function resetConnectionFlanges(connection) {
+      const byId = new Map(getSceneComponents().map(function (object) {
+        return [String(object.userData.componentId), object];
+      }));
+      [connection.a, connection.b].forEach(function (end) {
+        const object = byId.get(String(end.componentId));
+        if (!object) return;
+        const port = (object.userData.connectorPorts || []).find(function (item) {
+          return item.id === end.portId;
+        });
+        if (port) resetFlange(object, port);
+      });
+    }
+    function resetFlangesForComponent(componentId) {
+      if (!window.SimulationConnectors) return;
+      window.SimulationConnectors.getConnections()
+        .filter(function (connection) {
+          return String(connection.a.componentId) === String(componentId) ||
+            String(connection.b.componentId) === String(componentId);
+        })
+        .forEach(resetConnectionFlanges);
+    }
     function captureGroupTransforms(group) {
       return group.map(function (object) {
+        const flanges = [];
+        object.traverse(function (node) {
+          if (node.userData && node.userData.flangePortId) {
+            flanges.push({
+              node: node,
+              scale: node.scale.clone(),
+              quaternion: node.quaternion.clone()
+            });
+          }
+        });
         return {
           object: object,
           position: object.position.clone(),
           quaternion: object.quaternion.clone(),
-          scale: object.scale.clone()
+          scale: object.scale.clone(),
+          flanges: flanges
         };
       });
     }
@@ -487,6 +927,10 @@
         snapshot.object.position.copy(snapshot.position);
         snapshot.object.quaternion.copy(snapshot.quaternion);
         snapshot.object.scale.copy(snapshot.scale);
+        (snapshot.flanges || []).forEach(function (flange) {
+          flange.node.scale.copy(flange.scale);
+          flange.node.quaternion.copy(flange.quaternion);
+        });
         snapshot.object.updateMatrixWorld(true);
       });
     }
@@ -737,6 +1181,9 @@
         if (window.SimulationConnectors) {
           window.SimulationConnectors.setConnections(data.connections, getSceneComponents());
         }
+        // Re-seat flange faces exactly (legacy snapshots may hold gaps),
+        // before the snapshot is recaptured: no extra undo step.
+        reseatAllConnections();
         // Bounds guard: a restored snapshot can never place a component
         // outside the grid. Clamping happens before the current snapshot
         // is recaptured below, so it creates no extra undo step.
@@ -980,7 +1427,6 @@
               ? saved.snapEnabled
               : (data && data.editor && typeof data.editor.snapEnabled === "boolean" ? data.editor.snapEnabled : true);
           sceneApi.scene.add(object);
-            enforceFloorClearance(object);
             count += 1;
           });
         }
@@ -988,6 +1434,9 @@
         if (window.SimulationConnectors) {
           window.SimulationConnectors.setConnections(data && data.connections, getSceneComponents());
         }
+        // Re-seat legacy connections face-to-face (whole side assemblies
+        // shift; no adapter), then enforce the grid on whole assemblies.
+        const loadReseat = data ? reseatAllConnections() : { reseated: 0, unseated: 0 };
         // Bounds guard: legacy components saved outside the grid are
         // shifted back inside as whole assemblies (flange contact kept).
         const loadGridClamp = data
@@ -1021,10 +1470,13 @@
           status.textContent = "השמירה הראשית לא הייתה תקינה. נטענה גרסת שחזור קודמת.";
           const restored = await persistNow({ skipBackup: true });
           if (!restored) status.textContent = "גרסת השחזור נטענה, אך לא הצלחנו לשמור אותה כפרויקט הראשי. השאר את האפליקציה פתוחה ונסה שוב.";
-        } else if (loadGridClamp.shifted) {
+        } else if (loadGridClamp.shifted || loadReseat.reseated) {
           await persistNow();
-          status.textContent = loadGridMessage ||
-            "רכיבים שהיו מחוץ לגריד הוחזרו לתוך הגריד ונשמרו.";
+          status.textContent = loadReseat.reseated
+            ? "חיבורים ישנים הושבו פנים־אל־פנים בלי מתאם ונשמרו." +
+              (loadGridMessage ? " " + loadGridMessage : "")
+            : (loadGridMessage ||
+              "רכיבים שהיו מחוץ לגריד הוחזרו לתוך הגריד ונשמרו.");
         } else {
           status.textContent = data ? "הפרויקט המקומי נטען בהצלחה." : "השמירה המקומית מוכנה.";
         }
@@ -1046,14 +1498,12 @@
     function isSnapEnabled(object) {
       return !!object && object.userData.snapEnabled !== false;
     }
-    // Magnet radius: releasing within this distance of a free port pulls
-    // the component into exact face-to-face alignment automatically.
-    const SNAP_DISTANCE = 1.1;
     let gizmo = null;
     let assemblyBoundsBox = null;
     const gizmoHandles = [];
     // Fault 2 touch manipulation state.
     let bodyDragProxy = null;
+    let centerlineGuide = null;
     let selectedGhost = null;
     let selectedGhostEntries = [];
     let lastSelectionTap = null;
@@ -1342,20 +1792,22 @@
         renderReconnectOptions();
         return;
       }
-      const match = window.SimulationConnectors.findBestMatch(selected, sceneApi.scene, THREE, SNAP_DISTANCE);
+      const match = findStraightAxisMatch();
       if (!match) {
-        dockStatus.textContent = "לא נמצאה נקודת חיבור פנויה ותואמת בקרבת הרכיב. קרב אותו לנקודה ונסה שוב.";
+        dockStatus.textContent = "לא נמצאה נקודת חיבור פנויה ותואמת בקרבת הרכיב. קרב אותו לקו החיבור ונסה שוב.";
         return;
       }
       const targetName = match.candidate.userData.displayName || "רכיב";
-      if (!window.confirm("לחבר את " + (selected.userData.displayName || "הרכיב") + " אל " + targetName + "?")) return;
+      const movingName = match.moving.userData.displayName || "רכיב";
+      if (!window.confirm("לחבר את " + movingName + " אל " + targetName +
+        "? הרכיב ייושר לאותו ציר ישר ובאותו גובה כמו נקודת החיבור.")) return;
       // Snapshot both sides: bounds clamping may shift the target
       // assembly too, and any failure must restore everyone.
       const assemblyBefore = captureGroupTransforms(
         boundsClosure([selected, match.candidate]));
       if (!alignFaceToFace(match, true)) {
         restoreGroupTransforms(assemblyBefore);
-        dockStatus.textContent = "לא ניתן ליצור חיבור אמיתי פנים־אל־פנים בנקודה זו (ייתכן שהרכיב ירד מתחת לרצפה). לא נוצר חיבור.";
+        dockStatus.textContent = "לא ניתן ליישר חיבור אמיתי על ציר ישר אחד בנקודה זו (ייתכן שהרכיב ירד מתחת לרצפה). לא נוצר חיבור.";
         return;
       }
       // Bounds guard: shift the whole would-be assembly inside as one
@@ -1372,18 +1824,18 @@
       const gridMessage = takeGridNotice();
       const collides = gridResult.shifted
         ? groupCollidesWithExternal(gridResult.group)
-        : hasExternalComponentCollision(selected, match.candidate);
+        : hasExternalComponentCollision(match.moving, match.candidate);
       if (collides) {
         restoreGroupTransforms(assemblyBefore);
         dockStatus.textContent = "החיבור בוטל: המסלול יוצר התנגשות ברכיב אחר.";
         return;
       }
-      if (!window.SimulationConnectors.registerConnection(selected, match)) {
+      if (!window.SimulationConnectors.registerConnection(match.moving, match)) {
         restoreGroupTransforms(assemblyBefore);
         dockStatus.textContent = "החיבור לא נוצר. ייתכן שנקודת החיבור כבר תפוסה.";
         return;
       }
-      dockStatus.textContent = "החיבור נוצר ונשמר." +
+      dockStatus.textContent = "החיבור נוצר על ציר ישר אחד: האוגנים צמודים באותו קו ובאותו גובה, בלי מתאם." +
         (gridMessage ? " " + gridMessage : "");
       updateProperties();
       if (selectionBox) selectionBox.update();
@@ -1451,7 +1903,10 @@
                 renderReconnectOptions();
                 return;
               }
+              matchFlangePair(selected, match.sourcePort, match.candidate, match.targetPort, THREE);
               if (!window.SimulationConnectors.registerConnection(selected, match)) {
+                resetFlange(selected, match.sourcePort);
+                resetFlange(match.candidate, match.targetPort);
                 dockStatus.textContent = "החיבור לא נוצר. ייתכן שנקודת החיבור כבר נתפסה.";
                 renderReconnectOptions();
                 return;
@@ -1507,6 +1962,7 @@
             refreshConnectionManager();
             return;
           }
+          resetConnectionFlanges(connection);
           dockStatus.textContent = "החיבור נותק. הרכיבים והצינור נשארו במקומם.";
           scheduleSave();
           refreshConnectionManager();
@@ -1570,7 +2026,7 @@
       if (!component) return obbs;
       component.updateMatrixWorld(true);
       component.traverse(function (node) {
-        if (!node.isMesh || !node.visible || !node.geometry) return;
+        if (!node.isMesh || node.isInstancedMesh || !node.visible || !node.geometry) return;
         if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
         const box = node.geometry.boundingBox;
         if (!box || box.isEmpty()) return;
@@ -1647,12 +2103,10 @@
     const FACE_AXIS_DOT = -0.9995; // within ~1.8 degrees of anti-parallel
 
     function portWorldState(object, port) {
-      object.updateMatrixWorld(true);
-      return {
-        position: new THREE.Vector3().fromArray(port.position).applyMatrix4(object.matrixWorld),
-        axis: new THREE.Vector3().fromArray(port.axis)
-          .transformDirection(object.matrixWorld).normalize()
-      };
+      // Measure the actual flange face (group origin on the mating
+      // plane), not just the abstract port point.
+      const state = worldFlangeState(object, port, THREE);
+      return { position: state.position, axis: state.axis };
     }
     function faceToFaceState(object, sourcePort, candidate, targetPort) {
       const source = portWorldState(object, sourcePort);
@@ -1674,17 +2128,160 @@
     // real face-to-face contact above the floor. A selected pipe also
     // adapts its diameter to the target port (never an adapter component).
     function alignFaceToFace(match, adaptDiameter) {
-      if (!selected || !match || !window.SimulationConnectors) return false;
-      if (adaptDiameter && selected.userData.componentType === "pipe") {
-        const diameter = targetPortDiameter(match.candidate);
-        selected.scale.y = diameter / 0.26;
-        selected.scale.z = diameter / 0.26;
-        selected.updateMatrixWorld(true);
-        updateDimensionReadout();
+      const moving = match && (match.moving || selected);
+      if (!moving || !match || !window.SimulationConnectors) return false;
+      if (adaptDiameter && moving.userData.componentType === "pipe") {
+        const diameter = targetPortDiameter(match.candidate, match.targetPort);
+        moving.scale.y = diameter / 0.26;
+        moving.scale.z = diameter / 0.26;
+        moving.updateMatrixWorld(true);
+        if (moving === selected) updateDimensionReadout();
       }
-      if (!window.SimulationConnectors.alignToMatch(selected, match, THREE)) return false;
-      if (componentBelowFloor(selected)) return false;
-      return faceToFaceState(selected, match.sourcePort, match.candidate, match.targetPort).ok;
+      // Full 3D alignment onto the target axis line: rotation to
+      // anti-parallel plus translation including lift/lower, so the
+      // moving port lands exactly on the target port's straight line
+      // and height. Manual drag stays move-only; only this explicit
+      // menu action aligns.
+      const targetState = portWorldState(match.candidate, match.targetPort);
+      if (!alignPortToAxis(moving, match.sourcePort,
+        targetState.position, targetState.axis, THREE)) return false;
+      if (componentBelowFloor(moving)) return false;
+      if (!faceToFaceState(moving, match.sourcePort, match.candidate, match.targetPort).ok) {
+        return false;
+      }
+      // Direct flange-to-flange contact: equal OD, bolts in phase,
+      // no adapter/sleeve/gasket object between the two components.
+      matchFlangePair(moving, match.sourcePort, match.candidate, match.targetPort, THREE);
+      return true;
+    }
+    // Menu-connect match search on the straight-axis rule. The old
+    // port-to-port distance search (1.1 m) failed whenever the height
+    // difference alone ate the radius (tank side port 1.01 m vs pipe
+    // 0.20 m; scaled tank 1.4 -> 1.41 m). Score by distance from the
+    // target port's axis LINE instead, allow a generous axial gap, and
+    // let a free pipe be the moving part even when the tank is selected
+    // (the pipe lifts to the tank line; the tank stays on the floor).
+    function findStraightAxisMatch() {
+      if (!selected || !window.SimulationConnectors) return null;
+      const connections = window.SimulationConnectors.getConnections();
+      const occupied = new Set();
+      connections.forEach(function (connection) {
+        occupied.add(String(connection.a.componentId) + "|" + connection.a.portId);
+        occupied.add(String(connection.b.componentId) + "|" + connection.b.portId);
+      });
+      function freePorts(object) {
+        return (object.userData.connectorPorts || []).filter(function (port) {
+          return !occupied.has(String(object.userData.componentId) + "|" + port.id);
+        });
+      }
+      let best = null;
+      getSceneComponents().forEach(function (other) {
+        if (other === selected) return;
+        const orientations = [];
+        if (selected.userData.componentType === "pipe" ||
+            other.userData.componentType !== "pipe" ||
+            isComponentConnected(other)) {
+          orientations.push({ moving: selected, target: other });
+        } else {
+          // Selected tank/valve/pump, free pipe nearby: move the pipe.
+          orientations.push({ moving: other, target: selected });
+        }
+        orientations.forEach(function (orientation) {
+          if (isComponentConnected(orientation.moving)) return;
+          freePorts(orientation.moving).forEach(function (sourcePort) {
+            const sourceState = portWorldState(orientation.moving, sourcePort);
+            freePorts(orientation.target).forEach(function (targetPort) {
+              if (!window.SimulationConnectors.areCompatible(sourcePort, targetPort)) return;
+              const targetState = portWorldState(orientation.target, targetPort);
+              const metrics = axisMatchMetrics(
+                sourceState.position, targetState.position, targetState.axis);
+              if (metrics.axial < -0.35 || metrics.axial > 4.0 ||
+                  metrics.lateral > 3.0) return;
+              let score = metrics.score;
+              // A vertical (bottom) port would stand the pipe upright:
+              // possible, but never preferred over a side port.
+              if (Math.abs(targetState.axis.y) > 0.9) score += 0.75;
+              if (!best || score < best.score) {
+                best = {
+                  moving: orientation.moving,
+                  candidate: orientation.target,
+                  sourcePort: sourcePort,
+                  targetPort: targetPort,
+                  targetPosition: targetState.position,
+                  targetAxis: targetState.axis,
+                  distance: metrics.distance,
+                  axial: metrics.axial,
+                  lateral: metrics.lateral,
+                  score: score
+                };
+              }
+            });
+          });
+        });
+      });
+      return best;
+    }
+    // Scaling (general / height / dimensions / pipe sliders), connected
+    // or not: the scaled component is the anchor, connected neighbours
+    // follow so every flange pair stays touching on the same straight
+    // axis. If following would push a neighbour below the floor, leave
+    // a connection unseated, or exceed the grid, the whole change is
+    // rejected and restored with a Hebrew explanation.
+    function applyScaleChange(mutate, successMessage) {
+      if (!selected) return false;
+      const closureBefore = captureGroupTransforms(boundsClosure([selected]));
+      const result = guardedGridTransform([selected], function () {
+        mutate();
+        selected.updateMatrixWorld(true);
+        reseatAllConnections(selected, { liftAboveFloor: false });
+      }, { oversizeMessage: "אי אפשר לשנות גודל כך: המכלול המחובר יחרוג מהגריד (20×20 מ׳), ולכן השינוי בוטל." });
+      if (!result.ok) {
+        takeGridNotice();
+        refreshManualDock();
+        dockStatus.textContent = result.message;
+        return false;
+      }
+      const closure = boundsClosure([selected]);
+      const belowFloor = closure.some(function (object) {
+        return componentBelowFloor(object);
+      });
+      // Only connections inside the scaled closure can block the change;
+      // a legacy unseated loop elsewhere must not lock scaling.
+      let unseated = 0;
+      if (window.SimulationConnectors) {
+        reseatAllConnections(selected, { liftAboveFloor: false });
+        const closureIds = new Set(closure.map(function (object) {
+          return String(object.userData.componentId);
+        }));
+        const byId = new Map(getSceneComponents().map(function (object) {
+          return [String(object.userData.componentId), object];
+        }));
+        window.SimulationConnectors.getConnections().forEach(function (connection) {
+          if (!closureIds.has(String(connection.a.componentId)) ||
+              !closureIds.has(String(connection.b.componentId))) return;
+          const objectA = byId.get(String(connection.a.componentId));
+          const objectB = byId.get(String(connection.b.componentId));
+          const portA = (objectA.userData.connectorPorts || []).find(function (port) {
+            return port.id === connection.a.portId;
+          });
+          const portB = (objectB.userData.connectorPorts || []).find(function (port) {
+            return port.id === connection.b.portId;
+          });
+          if (portA && portB &&
+              !faceToFaceState(objectA, portA, objectB, portB).ok) unseated += 1;
+        });
+      }
+      if (belowFloor || unseated > 0) {
+        restoreGroupTransforms(closureBefore);
+        updateDimensionReadout();
+        refreshManualDock();
+        dockStatus.textContent = belowFloor
+          ? "אי אפשר לשנות גודל כך: רכיב מחובר ירד מתחת לרצפה כדי להישאר על אותו ציר, ולכן השינוי בוטל."
+          : "אי אפשר לשנות גודל כך: לא ניתן לשמור את כל החיבורים צמודים על אותו ציר, ולכן השינוי בוטל.";
+        return false;
+      }
+      applyManualChange(successMessage);
+      return true;
     }
     function captureComponentTransform(object) {
       return {
@@ -1833,6 +2430,7 @@
           if (!faceToFaceState(selected, match.sourcePort, match.candidate, match.targetPort).ok) continue;
           if (componentBelowFloor(selected)) return "";
           if (hasExternalComponentCollision(selected, match.candidate)) return "";
+          matchFlangePair(selected, match.sourcePort, match.candidate, match.targetPort, THREE);
           if (window.SimulationConnectors.registerConnection(selected, match)) {
             scheduleSave();
             return "האוגנים כבר צמודים פנים־אל־פנים באותו ציר, והחיבור נרשם בלי לשנות זווית או גודל.";
@@ -1888,9 +2486,9 @@
     controlDock.querySelectorAll("[data-height]").forEach(function (button) {
       button.addEventListener("click", function () {
         if (!selected) return;
-        if (isComponentConnected(selected)) return rejectConnectedEdit();
 
         // Change the component's vertical size while keeping its base on the floor.
+        // Connected neighbours follow the new port height on the same axis.
         selected.updateMatrixWorld(true);
         const beforeBounds = new THREE.Box3().setFromObject(selected);
         const currentHeight = beforeBounds.max.y - beforeBounds.min.y;
@@ -1904,21 +2502,14 @@
           0.05,
           20
         );
-        const result = guardedGridTransform([selected], function () {
+        applyScaleChange(function () {
           selected.scale.y = nextScaleY;
           selected.updateMatrixWorld(true);
           const afterBounds = new THREE.Box3().setFromObject(selected);
           if (Number.isFinite(afterBounds.min.y)) {
             selected.position.y -= afterBounds.min.y;
           }
-        }, { oversizeMessage: "אי אפשר להגדיל יותר: הרכיב יחרוג מהגריד (20×20 מ׳)." });
-      if (!result.ok) {
-        takeGridNotice();
-        refreshManualDock();
-        dockStatus.textContent = result.message;
-        return;
-      }
-        applyManualChange("גובה הרכיב עודכן; הבסיס נשאר צמוד לרצפה.");
+        }, "גובה הרכיב עודכן; הבסיס נשאר צמוד לרצפה והמחוברים נשארו על אותו ציר.");
       });
     });
     // ---- Rotation / angle choice for ANY selected component ----
@@ -2014,40 +2605,22 @@
     controlDock.querySelectorAll("[data-scale]").forEach(function (button) {
       button.addEventListener("click", function () {
         if (!selected) return;
-        if (isComponentConnected(selected)) return rejectConnectedEdit();
         const factor = button.dataset.scale === "up" ? 1.05 : 0.95;
-        const result = guardedGridTransform([selected], function () {
+        applyScaleChange(function () {
           selected.scale.multiplyScalar(factor);
           updateDimensionReadout();
-        }, { oversizeMessage: "אי אפשר להגדיל יותר: הרכיב יחרוג מהגריד (20×20 מ׳)." });
-        if (!result.ok) {
-          takeGridNotice();
-          updateDimensionReadout();
-          refreshManualDock();
-          dockStatus.textContent = result.message;
-          return;
-        }
-        applyManualChange("גודל הרכיב עודכן.");
+        }, "גודל הרכיב עודכן; רכיבים מחוברים עקבו ונשארו על אותו ציר ישר.");
       });
     });
     scaleRange.addEventListener("input", function () {
       if (!selected) return;
-      if (isComponentConnected(selected)) return rejectConnectedEdit();
       const target = Number(scaleRange.value) / 100;
       const current = (selected.scale.x + selected.scale.y + selected.scale.z) / 3;
       const factor = target / Math.max(0.001, current);
-      const result = guardedGridTransform([selected], function () {
+      applyScaleChange(function () {
         selected.scale.multiplyScalar(factor);
         updateDimensionReadout();
-      }, { oversizeMessage: "אי אפשר להגדיל יותר: הרכיב יחרוג מהגריד (20×20 מ׳)." });
-      if (!result.ok) {
-        takeGridNotice();
-        updateDimensionReadout();
-        refreshManualDock();
-        dockStatus.textContent = result.message;
-        return;
-      }
-      applyManualChange("גודל הרכיב עודכן.");
+      }, "גודל הרכיב עודכן; רכיבים מחוברים עקבו ונשארו על אותו ציר ישר.");
     });
 
 
@@ -2072,23 +2645,23 @@
       pipeDiameterRange.value = String(THREE.MathUtils.clamp(pipeDiameterMeters(), 0.1, 0.8));
       pipeDiameterValue.textContent = pipeDiameterMeters().toFixed(2) + " מ׳";
       [pipeLengthRange, pipeDiameterRange].forEach(function (input) {
-        input.disabled = connected;
+        input.disabled = !!activeAssemblyId;
       });
       controlDock.querySelectorAll("[data-pipe-step]").forEach(function (button) {
-        button.disabled = connected;
+        button.disabled = !!activeAssemblyId;
       });
       pipeControlsNote.textContent = connected
-        ? "הצינור מחובר: המחוונים נעולים כדי לא לשבור חיבור. נתק קודם כדי לשנות אורך או קוטר בתפריט."
+        ? "הצינור מחובר: שינוי אורך או קוטר יזיז את הרכיבים המחוברים איתו, והאוגנים יישארו צמודים על אותו ציר."
         : "אורך וקוטר משנים כאן בתפריט. גרירת הצינור בסצנה מזיזה אותו בלבד.";
     }
     function applyPipeControl(kind, value) {
       if (!isPipeSelected() || !touchOptions.sliders) return;
-      if (isComponentConnected(selected) || activeAssemblyId) {
+      if (activeAssemblyId) {
         rejectConnectedEdit();
         syncPipeControls();
         return;
       }
-      const result = guardedGridTransform([selected], function () {
+      applyScaleChange(function () {
         if (kind === "length") {
           selected.scale.x = THREE.MathUtils.clamp(value, 0.4, 6) / 2;
         } else if (kind === "diameter") {
@@ -2097,17 +2670,9 @@
           selected.scale.z = scale;
         }
         updateDimensionReadout();
-      }, { oversizeMessage: "אי אפשר להגדיל יותר: הצינור יחרוג מהגריד (20×20 מ׳)." });
-      if (!result.ok) {
-        takeGridNotice();
-        updateDimensionReadout();
-        refreshManualDock();
-        dockStatus.textContent = result.message;
-        return;
-      }
-      applyManualChange(kind === "length"
-        ? "אורך הצינור: " + pipeLengthMeters().toFixed(2) + " מ׳."
-        : "קוטר הצינור: " + pipeDiameterMeters().toFixed(2) + " מ׳.");
+      }, kind === "length"
+        ? "אורך הצינור: " + pipeLengthMeters().toFixed(2) + " מ׳. המחוברים נשארו על אותו ציר."
+        : "קוטר הצינור: " + pipeDiameterMeters().toFixed(2) + " מ׳. המחוברים נשארו על אותו ציר.");
     }
     pipeLengthRange.addEventListener("input", function () { applyPipeControl("length", Number(pipeLengthRange.value)); });
     pipeDiameterRange.addEventListener("input", function () { applyPipeControl("diameter", Number(pipeDiameterRange.value)); });
@@ -2121,11 +2686,12 @@
       });
     });
 
-    // Port bore diameter by component type (nominalDiameter is still null).
-    function targetPortDiameter(candidate) {
-      const base = { tank: 0.21, valve: 0.32, pump: 0.26, pipe: 0.26 };
-      const type = candidate.userData.componentType;
-      const value = (base[type] || 0.26) * Math.max(0.05, candidate.scale.y);
+    // Actual flange bore diameter at the target port (world scale
+    // included); the pipe adapts its own diameter to it, no adapter.
+    function targetPortDiameter(candidate, port) {
+      const value = port
+        ? worldFlangeState(candidate, port, THREE).boreDiameter
+        : 0.26 * Math.max(0.05, candidate.scale.y);
       return THREE.MathUtils.clamp(value, 0.08, 1.2);
     }
     // ---- Fault 2 (idea 5): isolation mode ----
@@ -2348,6 +2914,12 @@
     syncTouchOptionButtons();
 
     function disposeGizmo() {
+      if (centerlineGuide) {
+        sceneApi.scene.remove(centerlineGuide);
+        centerlineGuide.geometry.dispose();
+        centerlineGuide.material.dispose();
+        centerlineGuide = null;
+      }
       if (bodyDragProxy) {
         sceneApi.scene.remove(bodyDragProxy);
         bodyDragProxy.geometry.dispose();
@@ -2425,7 +2997,7 @@
         depthTest: true, depthFunc: THREE.GreaterDepth, depthWrite: false
       });
       selected.traverse(function (node) {
-        if (!node.isMesh || !node.geometry) return;
+        if (!node.isMesh || node.isInstancedMesh || !node.geometry) return;
         const clone = new THREE.Mesh(node.geometry, ghostMaterial);
         clone.matrixAutoUpdate = false;
         clone.renderOrder = 22;
@@ -2451,7 +3023,7 @@
       const local = new THREE.Box3();
       local.makeEmpty();
       selected.traverse(function (node) {
-        if (!node.isMesh || !node.geometry) return;
+        if (!node.isMesh || node.isInstancedMesh || !node.geometry) return;
         if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
         const bb = node.geometry.boundingBox;
         if (!bb) return;
@@ -2481,12 +3053,22 @@
         Math.abs(size.z * selected.scale.z) + 2 * pad);
       bodyDragProxy.visible = true;
     }
+    function updateCenterlineGuide() {
+      if (!centerlineGuide || !selected) return;
+      const points = centerlineGuidePoints(selected, THREE);
+      centerlineGuide.geometry.dispose();
+      centerlineGuide.geometry = new THREE.BufferGeometry()
+        .setFromPoints(points);
+      centerlineGuide.visible = points.length > 0;
+    }
     function updateGizmo() {
       // No RGB axis gizmo and no pipe-end handles: touch on the component
       // only translates it (body drag); rotation, angle and scaling live
-      // in the dock. Only the body-drag proxy and outlines update here.
+      // in the dock. Only the body-drag proxy, outlines and the subtle
+      // static centreline guide update here.
       if (!selected) return;
       updateBodyDragProxy();
+      updateCenterlineGuide();
       updateSelectedGhost();
       if (selectionBox) selectionBox.visible = !activeAssemblyId;
       updateAssemblyBoundsBox();
@@ -2506,6 +3088,20 @@
       bodyDragProxy.renderOrder = 18;
       bodyDragProxy.userData = { bodyDragProxy: true };
       sceneApi.scene.add(bodyDragProxy);
+      // One thin straight centreline through each port of the selected
+      // component, so the connection line/height is visible before
+      // connecting. Static (Reduce Motion safe), never raycast, hidden
+      // on deselect via disposeGizmo.
+      centerlineGuide = new THREE.LineSegments(
+        new THREE.BufferGeometry(),
+        new THREE.LineBasicMaterial({
+          color: 0x9fd8ff, transparent: true, opacity: 0.55,
+          depthTest: false
+        }));
+      centerlineGuide.renderOrder = 20;
+      centerlineGuide.raycast = function () {};
+      centerlineGuide.userData = { centerlineGuide: true };
+      sceneApi.scene.add(centerlineGuide);
       buildSelectedGhost();
       updateGizmo();
     }
@@ -2776,6 +3372,7 @@
       const objectName = object.userData.displayName || "הרכיב";
       if (!window.confirm("האם למחוק את " + objectName + " מהסצנה?")) return;
       selectObject(null);
+      resetFlangesForComponent(object.userData.componentId);
       if (window.SimulationConnectors) {
         window.SimulationConnectors.removeComponentConnections(object.userData.componentId);
       }
@@ -2826,6 +3423,7 @@
         remove.addEventListener("click", function () {
           if (!window.confirm("למחוק את " + (object.userData.displayName || "הרכיב") + "?")) return;
           if (selected === object) selectObject(null);
+          resetFlangesForComponent(object.userData.componentId);
           if (window.SimulationConnectors) {
             window.SimulationConnectors.removeComponentConnections(object.userData.componentId);
           }
@@ -3165,7 +3763,7 @@
       updateProperties();
       refreshManualDock();
       if (isComponentConnected(selected)) {
-        dockStatus.textContent = "הרכיב מחובר למכלול; עריכה נפרדת נעולה כדי למנוע ניתוק.";
+        dockStatus.textContent = "הרכיב מחובר; שינוי גודל יזיז את המחוברים איתו על אותו ציר ישר.";
       }
       showProperties(true);
       showLibrary(false);
@@ -3270,13 +3868,12 @@
     properties.addEventListener("change", function (event) {
       const input = event.target.closest("[data-dimension]");
       if (!input || !selected) return;
-      if (isComponentConnected(selected)) { rejectConnectedEdit(); updateProperties(); return; }
       const key = input.getAttribute("data-dimension");
       const value = Number(input.value);
       const base = selected.userData.baseDimensions || {};
       if (!Number.isFinite(value) || value <= 0 || !base[key]) return updateProperties();
       const factor = value / base[key];
-      const result = guardedGridTransform([selected], function () {
+      const changed = applyScaleChange(function () {
         if (key === "height") selected.scale.y = factor;
         else if (key === "width") selected.scale.z = factor;
         else if (key === "length") selected.scale.x = factor;
@@ -3284,19 +3881,9 @@
           selected.scale.y = factor;
           selected.scale.z = factor;
         }
-      }, { oversizeMessage: "אי אפשר להגדיל יותר: הרכיב יחרוג מהגריד (20×20 מ׳)." });
-      if (!result.ok) {
-        takeGridNotice();
-        dockStatus.textContent = result.message;
-        updateProperties();
-        return;
-      }
-      enforceFloorClearance(selected);
-      updateDimensionReadout();
-      updateProperties();
-      if (selectionBox) selectionBox.update();
-      updateGizmo();
-      scheduleSave();
+        updateDimensionReadout();
+      }, "מידת הרכיב עודכנה; רכיבים מחוברים עקבו ונשארו על אותו ציר ישר.");
+      if (!changed) updateProperties();
     });
 
     function solveFixedJoints() {
@@ -3355,6 +3942,24 @@
   window.SimulationComponents = {
     catalog: CATALOG,
     initialize: initialize,
+    // Exposed for Node geometry tests of the real flange connection.
+    _flanges: {
+      createComponent: createComponent,
+      ports: COMPONENT_PORTS,
+      odRatio: FLANGE_OD_RATIO,
+      thickness: FLANGE_THICKNESS,
+      boltCount: FLANGE_BOLT_COUNT,
+      groupFor: flangeGroupFor,
+      worldState: worldFlangeState,
+      matchPair: matchFlangePair,
+      reset: resetFlange
+    },
+    // Exposed for Node tests of the straight-axis alignment.
+    _axisAlign: {
+      metrics: axisMatchMetrics,
+      alignPortToAxis: alignPortToAxis,
+      centerlinePoints: centerlineGuidePoints
+    },
     // Exposed for Node math tests of the grid bounds guard.
     _gridBounds: {
       halfSize: GRID_HALF_SIZE,
