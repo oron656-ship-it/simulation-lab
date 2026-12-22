@@ -647,7 +647,6 @@
       } catch (error) { /* storage unavailable: options still apply now */ }
     }
     const activeCanvasPointers = new Set();
-    const axisColors = { x: 0xff5555, y: 0x55dd88, z: 0x5599ff };
     // Independent manual-control dock. Component-specific layouts can be added later.
     const controlDock = document.createElement("section");
     controlDock.id = "manual-control-dock";
@@ -1797,9 +1796,9 @@
       const data = getActiveTransformBounds();
       if (!assemblyBoundsBox) {
         assemblyBoundsBox = new THREE.Box3Helper(data.bounds.clone(), 0xffd166);
-        assemblyBoundsBox.material.depthTest = false;
+        assemblyBoundsBox.material.depthTest = true;
         assemblyBoundsBox.material.transparent = true;
-        assemblyBoundsBox.material.opacity = 0.95;
+        assemblyBoundsBox.material.opacity = 0.35;
         assemblyBoundsBox.renderOrder = 18;
         sceneApi.scene.add(assemblyBoundsBox);
       } else {
@@ -1845,22 +1844,10 @@
       bodyDragProxy.visible = manualMode === "move";
     }
     function updateGizmo() {
-      if (!gizmo || !selected) return;
-      const data = getActiveTransformBounds();
-      gizmo.quaternion.copy(getTransformSpace() === "local" ? selected.quaternion : new THREE.Quaternion());
-      const size = data.bounds.getSize(new THREE.Vector3());
-      const reach = Math.max(size.x, size.y, size.z) * 0.5 + 0.35;
-      gizmo.position.copy(activeAssemblyId ? data.bounds.getCenter(new THREE.Vector3()) : selected.position);
-      // The group gizmo is placed at the real world-space center of its members.
-      if (!activeAssemblyId) gizmo.position.y += 0.18;
-      // Constant-ish screen size: the gizmo (and its touch proxies) stay
-      // finger-sized at any camera distance, larger in isolation mode.
-      const cameraDistance = sceneApi.camera.position.distanceTo(gizmo.position);
-      const screenScale = 0.3 * cameraDistance *
-        Math.tan(THREE.MathUtils.degToRad(sceneApi.camera.fov / 2)) / 1.48;
-      gizmo.scale.setScalar(THREE.MathUtils.clamp(
-        Math.max(screenScale, Math.min(reach / 1.48, screenScale * 1.7)) *
-          (isolationOn ? 1.25 : 1), 0.5, 3.5));
+      // No RGB axis gizmo: movement is body drag + D-pad, rotation and
+      // scaling live in the dock. Only pipe-end handles, the body-drag
+      // proxy and the subtle selection/assembly outlines update here.
+      if (!selected) return;
       updatePipeEndHandles();
       updateBodyDragProxy();
       if (selectionBox) selectionBox.visible = !activeAssemblyId;
@@ -1890,88 +1877,20 @@
           const axis = new THREE.Vector3(1, 0, 0).applyQuaternion(selected.quaternion).normalize();
           ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis);
           const flangeRadius = 0.2 * ((selected.scale.y + selected.scale.z) / 2);
-          ring.scale.setScalar(Math.max(flangeRadius * 1.18, 18 * worldPerPixel));
+          ring.scale.setScalar(Math.max(flangeRadius * 1.3, 20 * worldPerPixel));
           const connected = isPortConnected(selected, handle.userData.endIndex);
           ring.material.color.setHex(connected ? 0x51cf66 : 0xffd166);
-          ring.material.opacity = connected ? 0.45 : 0.85;
+          ring.material.opacity = connected ? 0.3 : 0.5;
         }
       });
     }
     function buildGizmo() {
       disposeGizmo();
       if (!selected) return;
+      // Empty group kept for dispose/update compatibility. The red/green/
+      // blue rings, axis lines, move spheres and scale cubes were removed
+      // at the user's request: they hid the component and stole touches.
       gizmo = new THREE.Group();
-      ["x", "y", "z"].forEach(function (axis) {
-        const direction = new THREE.Vector3(axis === "x" ? 1 : 0, axis === "y" ? 1 : 0, axis === "z" ? -1 : 0);
-        const color = axisColors[axis];
-        const line = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1, 8), new THREE.MeshBasicMaterial({ color: color, depthTest: false }));
-        line.position.copy(direction).multiplyScalar(0.52);
-        line.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
-        line.renderOrder = 20;
-        gizmo.add(line);
-        // Invisible fat proxy: the axis line itself is now touchable (move).
-        const lineProxy = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.17, 0.17, 1.55, 8),
-          new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, depthTest: false })
-        );
-        lineProxy.position.copy(direction).multiplyScalar(0.72);
-        lineProxy.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
-        lineProxy.renderOrder = 19;
-        lineProxy.userData = { transformHandle: true, mode: "move", axis: axis, proxy: true };
-        gizmo.add(lineProxy);
-        gizmoHandles.push(lineProxy);
-        const move = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), new THREE.MeshBasicMaterial({ color: color, depthTest: false }));
-        move.position.copy(direction).multiplyScalar(1.12);
-        move.renderOrder = 21;
-        move.userData = { transformHandle: true, mode: "move", axis: axis };
-        gizmo.add(move);
-        gizmoHandles.push(move);
-        const moveProxy = new THREE.Mesh(
-          new THREE.SphereGeometry(0.26, 10, 8),
-          new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, depthTest: false })
-        );
-        moveProxy.position.copy(move.position);
-        moveProxy.renderOrder = 19;
-        moveProxy.userData = { transformHandle: true, mode: "move", axis: axis, proxy: true };
-        gizmo.add(moveProxy);
-        gizmoHandles.push(moveProxy);
-        const scale = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshBasicMaterial({ color: color, depthTest: false }));
-        scale.position.copy(direction).multiplyScalar(1.48);
-        scale.renderOrder = 21;
-        scale.userData = { transformHandle: true, mode: "scale", axis: axis };
-        gizmo.add(scale);
-        gizmoHandles.push(scale);
-        const scaleProxy = new THREE.Mesh(
-          new THREE.BoxGeometry(0.42, 0.42, 0.42),
-          new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, depthTest: false })
-        );
-        scaleProxy.position.copy(scale.position);
-        scaleProxy.renderOrder = 19;
-        scaleProxy.userData = { transformHandle: true, mode: "scale", axis: axis, proxy: true };
-        gizmo.add(scaleProxy);
-        gizmoHandles.push(scaleProxy);
-
-        const rotate = new THREE.Mesh(
-          new THREE.TorusGeometry(1.12, 0.025, 8, 64),
-          new THREE.MeshBasicMaterial({ color: color, depthTest: false, transparent: true, opacity: 0.9 })
-        );
-        if (axis === "x") rotate.rotation.y = Math.PI / 2;
-        else if (axis === "y") rotate.rotation.x = Math.PI / 2;
-        rotate.renderOrder = 22;
-        rotate.userData = { transformHandle: true, mode: "rotate", axis: axis };
-        gizmo.add(rotate);
-        gizmoHandles.push(rotate);
-        // Invisible fat ring so a finger can grab the thin rotation ring.
-        const rotateProxy = new THREE.Mesh(
-          new THREE.TorusGeometry(1.12, 0.17, 8, 48),
-          new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, depthTest: false })
-        );
-        rotateProxy.rotation.copy(rotate.rotation);
-        rotateProxy.renderOrder = 19;
-        rotateProxy.userData = { transformHandle: true, mode: "rotate", axis: axis, proxy: true };
-        gizmo.add(rotateProxy);
-        gizmoHandles.push(rotateProxy);
-      });
       sceneApi.scene.add(gizmo);
       bodyDragProxy = new THREE.Mesh(
         new THREE.BoxGeometry(1, 1, 1),
@@ -1991,8 +1910,8 @@
           hit.renderOrder = 24;
           hit.userData = { pipeEndHandle: true, endIndex: endIndex };
           const visibleRing = new THREE.Mesh(
-            new THREE.TorusGeometry(1, 0.09, 10, 40),
-            new THREE.MeshBasicMaterial({ color: 0xffd166, depthTest: false, transparent: true, opacity: 0.85 })
+            new THREE.TorusGeometry(1, 0.03, 10, 40),
+            new THREE.MeshBasicMaterial({ color: 0xffd166, depthTest: true, transparent: true, opacity: 0.5 })
           );
           visibleRing.renderOrder = 23;
           hit.userData.visibleRing = visibleRing;
@@ -2026,15 +1945,6 @@
       const ray = new THREE.Raycaster();
       ray.setFromCamera(point, sceneApi.camera);
       return ray;
-    }
-    function projectedAxis(axis) {
-      const start = selected.position.clone().project(sceneApi.camera);
-      const end = selected.position.clone().add(axis).project(sceneApi.camera);
-      const rect = canvas.getBoundingClientRect();
-      const dx = (end.x - start.x) * rect.width / 2;
-      const dy = -(end.y - start.y) * rect.height / 2;
-      const length = Math.hypot(dx, dy) || 1;
-      return { x: dx / length, y: dy / length };
     }
 
     function snapToNearestPort(alignOrientation) {
@@ -2132,52 +2042,6 @@
             ray.intersectObject(bodyDragProxy, false)[0]) ||
           ray.intersectObjects(bodyTargets, false)[0]);
       }
-      if (selected && gizmo) {
-        const handleHits = ray.intersectObjects(gizmoHandles, false).filter(function (item) {
-          return activeAxes.has(item.object.userData.axis);
-        });
-        const handleHit = handleHits.find(function (item) { return !item.object.userData.proxy; }) ||
-          (bodyDragHit ? null : handleHits[0]);
-        if (handleHit) {
-          const data = handleHit.object.userData;
-          const axisVector = new THREE.Vector3(data.axis === "x" ? 1 : 0, data.axis === "y" ? 1 : 0, data.axis === "z" ? -1 : 0);
-          if (getTransformSpace() === "local") axisVector.applyQuaternion(selected.quaternion).normalize();
-          if (data.mode === "scale" && (isComponentConnected(selected) || activeAssemblyId)) return rejectConnectedEdit();
-          const transformTargets = data.mode === "rotate"
-            ? (activeAssemblyId ? getTransformTargets("single") : getTransformTargets(rotationScope))
-            : (data.mode === "move" ? getTransformTargets(movementScope) : [selected]);
-          const groupTransforms = transformTargets.map(function (object) {
-            return { object: object, position: object.position.clone(), quaternion: object.quaternion.clone(), scale: object.scale.clone() };
-          });
-          if (data.mode === "rotate") {
-            const bounds = new THREE.Box3();
-            bounds.makeEmpty();
-            transformTargets.forEach(function (object) {
-              object.updateMatrixWorld(true);
-              bounds.union(new THREE.Box3().setFromObject(object));
-            });
-            const pivot = activeAssemblyId ? bounds.getCenter(new THREE.Vector3()) : selected.position.clone();
-            const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(axisVector, pivot);
-            const startPoint = new THREE.Vector3();
-            if (!ray.ray.intersectPlane(plane, startPoint)) return;
-            const startVector = startPoint.sub(pivot).normalize();
-            if (startVector.lengthSq() < 0.5) return;
-            dragState = {
-              pointerId: event.pointerId, mode: "rotate", axis: data.axis,
-              axisWorld: axisVector, pivot: pivot, rotationPlane: plane,
-              startVector: startVector, groupTransforms: groupTransforms
-            };
-          } else {
-            dragState = {
-              pointerId: event.pointerId, mode: data.mode, axis: data.axis,
-              startX: event.clientX, startY: event.clientY,
-              startPosition: selected.position.clone(), startValue: selected.scale[data.axis],
-              axisWorld: axisVector, screenAxis: projectedAxis(axisVector),
-              groupTransforms: groupTransforms
-            };
-          }
-        }
-      }
       // Dragging the selected component body moves it freely across the X/Z work plane.
       if (!dragState && selected && manualMode === "move" && bodyDragHit) {
         {
@@ -2214,24 +2078,6 @@
           dockStatus.textContent = "אורך הצינור: " + pipeLengthMeters().toFixed(2) +
             " מ׳ · קוטר: " + pipeDiameterMeters().toFixed(2) + " מ׳";
         }
-      } else if (dragState.mode === "rotate") {
-        const point = new THREE.Vector3();
-        if (makeRay(event).ray.intersectPlane(dragState.rotationPlane, point)) {
-          const currentVector = point.sub(dragState.pivot).normalize();
-          if (currentVector.lengthSq() > 0.5) {
-            const angle = Math.atan2(
-              dragState.axisWorld.dot(dragState.startVector.clone().cross(currentVector)),
-              THREE.MathUtils.clamp(dragState.startVector.dot(currentVector), -1, 1)
-            );
-            const rotation = new THREE.Quaternion().setFromAxisAngle(dragState.axisWorld, angle);
-            dragState.groupTransforms.forEach(function (item) {
-              item.object.position.copy(item.position).sub(dragState.pivot).applyQuaternion(rotation).add(dragState.pivot);
-              item.object.quaternion.copy(rotation).multiply(item.quaternion);
-              item.object.updateMatrixWorld(true);
-            });
-            keepTransformGroupAboveFloor(dragState.groupTransforms.map(function (item) { return item.object; }));
-          }
-        }
       } else if (dragState.mode === "freeMove") {
         const point = new THREE.Vector3();
         if (makeRay(event).ray.intersectPlane(dragState.plane, point)) {
@@ -2244,26 +2090,9 @@
           dragState.groupTransforms.forEach(function (item) { item.object.position.copy(item.position).add(delta); });
           keepTransformGroupAboveFloor(dragState.groupTransforms.map(function (item) { return item.object; }));
         }
-      } else {
-        const rect = canvas.getBoundingClientRect();
-        const pixels = (event.clientX - dragState.startX) * dragState.screenAxis.x +
-          (event.clientY - dragState.startY) * dragState.screenAxis.y;
-        const distance = sceneApi.camera.position.distanceTo(selected.position);
-        const worldPerPixel = (2 * Math.tan(THREE.MathUtils.degToRad(sceneApi.camera.fov / 2)) * distance) / Math.max(1, rect.height);
-        if (dragState.mode === "move") {
-          const delta = dragState.axisWorld.clone().multiplyScalar(pixels * worldPerPixel);
-          dragState.groupTransforms.forEach(function (item) {
-            item.object.position.copy(item.position).add(delta).clamp(new THREE.Vector3(-50, -50, -50), new THREE.Vector3(50, 50, 50));
-          });
-          keepTransformGroupAboveFloor(dragState.groupTransforms.map(function (item) { return item.object; }));
-        } else {
-          selected.scale[dragState.axis] = THREE.MathUtils.clamp(dragState.startValue + pixels * worldPerPixel, 0.08, 20);
-          updateDimensionReadout();
-        }
       }
-      if (dragState.mode !== "pipeEnd" &&
-          (dragState.mode !== "rotate" || !activeAssemblyId)) enforceFloorClearance(selected);
-      if ((dragState.mode === "freeMove" || dragState.mode === "move") &&
+      if (dragState.mode !== "pipeEnd") enforceFloorClearance(selected);
+      if (dragState.mode === "freeMove" &&
           movementScope === "single" && !activeAssemblyId && !isComponentConnected(selected)) snapToNearestPort();
       updateProperties();
       if (selectionBox) selectionBox.update();
@@ -2279,13 +2108,9 @@
       dragState = null;
       const snapMessage = completedMode === "pipeEnd"
         ? finishPipeEndDrag(completedDrag)
-        : completedMode === "rotate"
-        ? "הסיבוב התלת־ממדי הסתיים."
-        : (completedMode === "freeMove" || completedMode === "move"
-          ? (movementScope === "single" && !activeAssemblyId && !isComponentConnected(selected)
-            ? finalizeSnapping(completedDrag.initialTransform)
-            : "ההזזה הסתיימה. הקשרים הקיימים נשמרו.")
-          : "שינוי הגודל הסתיים.");
+        : (movementScope === "single" && !activeAssemblyId && !isComponentConnected(selected)
+          ? finalizeSnapping(completedDrag.initialTransform)
+          : "ההזזה הסתיימה. הקשרים הקיימים נשמרו.");
       if (completedMode !== "pipeEnd") enforceFloorClearance(selected);
       window.__simulationComponentDragging = false;
       manualStatus.textContent = snapMessage;
@@ -2728,9 +2553,9 @@
       selected.userData.baseDimensions = Object.assign({}, selected.userData.baseDimensions || selected.userData.dimensions || {});
       buildGizmo();
       selectionBox = new THREE.BoxHelper(selected, 0x75c5ff);
-      selectionBox.material.depthTest = false;
+      selectionBox.material.depthTest = true;
       selectionBox.material.transparent = true;
-      selectionBox.material.opacity = 0.95;
+      selectionBox.material.opacity = 0.35;
       sceneApi.scene.add(selectionBox);
       updateProperties();
       refreshManualDock();
