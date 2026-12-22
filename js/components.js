@@ -251,6 +251,18 @@
     let saveRequestedWhileLoading = false;
     let saveTimer = null;
     let saveQueue = Promise.resolve();
+    // Undo/redo history: snapshots use the existing project serialization
+    // (collectProjectData), excluding camera view and save timestamp.
+    const HISTORY_LIMIT = 50;
+    const undoStack = [];
+    const redoStack = [];
+    let historyReady = false;
+    let applyingHistory = false;
+    let currentHistorySnapshot = null;
+    let currentHistorySignature = "";
+    let historyCoalesceUntil = 0;
+    let undoButton = null;
+    let redoButton = null;
 
 
     // Link the existing scene components to the assembly data model without changing the Three.js scene graph.
@@ -341,7 +353,173 @@
       };
     }
 
+
+    function historySignature(data) {
+      return JSON.stringify({
+        components: data.components,
+        connections: data.connections,
+        assembly: data.assembly
+      });
+    }
+    function captureHistorySnapshot() {
+      const data = JSON.parse(JSON.stringify(collectProjectData()));
+      return {
+        data: data,
+        selectedId: selected && selected.userData ? String(selected.userData.componentId || "") : "",
+        signature: historySignature(data)
+      };
+    }
+    function updateHistoryButtons() {
+      if (undoButton) undoButton.disabled = !undoStack.length;
+      if (redoButton) redoButton.disabled = !redoStack.length;
+      const centerButton = controlDock.querySelector("#manual-dock-center");
+      if (centerButton) centerButton.disabled = !selected;
+      renderDockVisibility();
+    }
+    function initializeHistory() {
+      currentHistorySnapshot = captureHistorySnapshot();
+      currentHistorySignature = currentHistorySnapshot.signature;
+      undoStack.length = 0;
+      redoStack.length = 0;
+      historyReady = true;
+      updateHistoryButtons();
+    }
+    // Central capture point: every scene-changing action already calls
+    // scheduleSave()/persistNow() exactly when it finishes (body drag once
+    // on release, menu controls, add/delete/duplicate, connect/disconnect,
+    // assembly edits, property edits). Camera-only saves have an unchanged
+    // signature and create no entry. Rapid slider bursts coalesce into one.
+    function captureHistory() {
+      if (!historyReady || applyingHistory || !currentHistorySnapshot) return;
+      const next = captureHistorySnapshot();
+      if (next.signature === currentHistorySignature) {
+        currentHistorySnapshot.selectedId = next.selectedId;
+        return;
+      }
+      const now = Date.now();
+      if (now >= historyCoalesceUntil) {
+        undoStack.push(currentHistorySnapshot);
+        if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
+        redoStack.length = 0;
+      }
+      historyCoalesceUntil = now + 400;
+      currentHistorySnapshot = next;
+      currentHistorySignature = next.signature;
+      updateHistoryButtons();
+    }
+    function applyHistorySnapshot(snapshot) {
+      if (!snapshot || !validateProjectData(snapshot.data).valid) return false;
+      const data = JSON.parse(JSON.stringify(snapshot.data));
+      applyingHistory = true;
+      try {
+        if (isolationOn) setIsolation(false);
+        selectObject(null);
+        const existing = new Map(getSceneComponents().map(function (object) {
+          return [String(object.userData.componentId), object];
+        }));
+        const wantedIds = new Set(data.components.map(function (saved) { return String(saved.id); }));
+        existing.forEach(function (object, id) {
+          if (!wantedIds.has(id)) {
+            sceneApi.scene.remove(object);
+            disposeComponent(object);
+            existing.delete(id);
+          }
+        });
+        data.components.forEach(function (saved) {
+          let object = existing.get(String(saved.id));
+          if (object && object.userData.componentType !== saved.type) {
+            sceneApi.scene.remove(object);
+            disposeComponent(object);
+            object = null;
+          }
+          if (!object) {
+            object = createComponent(saved.type, THREE);
+            object.userData.componentId = saved.id;
+            sceneApi.scene.add(object);
+          }
+          object.userData.displayName = saved.name || object.userData.displayName;
+          object.position.fromArray(saved.position);
+          object.rotation.order = saved.rotation[3] || "XYZ";
+          object.rotation.set(saved.rotation[0], saved.rotation[1], saved.rotation[2]);
+          object.scale.fromArray(saved.scale);
+          object.userData.dimensions = Object.assign({}, object.userData.dimensions || {}, saved.dimensions || {});
+          object.userData.baseDimensions = Object.assign({}, object.userData.dimensions, saved.baseDimensions || {});
+          object.userData.transformSpace = saved.transformSpace === "global" ? "global" : "local";
+          object.userData.snapEnabled = saved.snapEnabled !== false;
+          object.updateMatrixWorld(true);
+        });
+        count = data.components.length;
+        if (window.SimulationAssembly) {
+          assemblyModel = data.assembly
+            ? window.SimulationAssembly.create({ data: data.assembly })
+            : window.SimulationAssembly.create({ name: "המכלול הראשי" });
+        }
+        if (window.SimulationConnectors) {
+          window.SimulationConnectors.setConnections(data.connections, getSceneComponents());
+        }
+        syncAssemblyWithScene();
+        if (data.editor) {
+          if (["single", "direct", "all"].includes(data.editor.movementScope)) {
+            movementScope = data.editor.movementScope;
+            movementScopeSelect.value = movementScope;
+          }
+          if (["single", "direct", "all"].includes(data.editor.rotationScope)) {
+            rotationScope = data.editor.rotationScope;
+            rotationScopeSelect.value = rotationScope;
+          }
+          if (Number.isFinite(data.editor.manualStep) && data.editor.manualStep > 0) {
+            manualStep = Math.min(1, Math.max(0.01, data.editor.manualStep));
+            controlDock.querySelectorAll("[data-step]").forEach(function (button) {
+              button.setAttribute("aria-pressed", String(Number(button.dataset.step) === manualStep));
+            });
+          }
+        }
+        const restoredSelection = getSceneComponents().find(function (object) {
+          return String(object.userData.componentId) === snapshot.selectedId;
+        }) || null;
+        selectObject(restoredSelection);
+        refreshComponentManager();
+        refreshAssemblyManager();
+        refreshJointEditor();
+        refreshManualDock();
+        currentHistorySnapshot = captureHistorySnapshot();
+        currentHistorySignature = currentHistorySnapshot.signature;
+        historyCoalesceUntil = 0;
+        return true;
+      } finally {
+        applyingHistory = false;
+        updateHistoryButtons();
+      }
+    }
+    function undoHistory() {
+      if (!undoStack.length || applyingHistory) return;
+      const target = undoStack[undoStack.length - 1];
+      if (!validateProjectData(target.data).valid) return;
+      undoStack.pop();
+      redoStack.push(currentHistorySnapshot);
+      if (redoStack.length > HISTORY_LIMIT) redoStack.shift();
+      if (applyHistorySnapshot(target)) {
+        dockStatus.textContent = "הפעולה בוטלה.";
+        persistNow();
+      }
+      updateHistoryButtons();
+    }
+    function redoHistory() {
+      if (!redoStack.length || applyingHistory) return;
+      const target = redoStack[redoStack.length - 1];
+      if (!validateProjectData(target.data).valid) return;
+      redoStack.pop();
+      undoStack.push(currentHistorySnapshot);
+      if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
+      if (applyHistorySnapshot(target)) {
+        dockStatus.textContent = "הפעולה בוצעה שוב.";
+        persistNow();
+      }
+      updateHistoryButtons();
+    }
+
     function persistNow(saveOptions) {
+      captureHistory();
       if (!storageReady) {
         saveRequestedWhileLoading = true;
         return Promise.resolve(false);
@@ -373,6 +551,7 @@
     }
 
     function scheduleSave() {
+      captureHistory();
       if (!storageReady) {
         saveRequestedWhileLoading = true;
         return;
@@ -615,6 +794,9 @@
     controlDock.innerHTML =
       '<div class="manual-dock-header">' +
         '<span class="manual-dock-heading"><strong>שליטה ידנית</strong><span id="manual-selected-name">רכיב נבחר</span></span>' +
+        '<button type="button" id="manual-dock-center" aria-label="מרכז את הרכיב הנבחר במסך">מרכז</button>' +
+        '<button type="button" id="manual-dock-undo" aria-label="ביטול פעולה אחרונה" disabled>↩ ביטול</button>' +
+        '<button type="button" id="manual-dock-redo" aria-label="חזרה על פעולה שבוטלה" disabled>↪ חזרה</button>' +
         '<div class="manual-dock-tabs" role="tablist" aria-label="מדורי שליטה">' +
           '<button type="button" role="tab" data-dock-tab="move" aria-selected="false">הזזה</button>' +
           '<button type="button" role="tab" data-dock-tab="rotate" aria-selected="false">סיבוב</button>' +
@@ -683,6 +865,9 @@
     // above it. The bar never follows the component or the camera, scene
     // interaction never opens/closes it, and menu touches never reach the
     // canvas (no camera move, no component drag from the menu).
+    const manualDockCenter = controlDock.querySelector("#manual-dock-center");
+    undoButton = controlDock.querySelector("#manual-dock-undo");
+    redoButton = controlDock.querySelector("#manual-dock-redo");
     const manualDockToggle = controlDock.querySelector("#manual-dock-toggle");
     const manualDockClose = controlDock.querySelector("#manual-dock-close");
     const dockTabButtons = Array.from(controlDock.querySelectorAll("[data-dock-tab]"));
@@ -701,8 +886,9 @@
     dockReopenPill.setAttribute("aria-label", "פתח תפריט");
     dockReopenPill.setAttribute("data-no-camera-gesture", "");
     function renderDockVisibility() {
-      controlDock.hidden = !selected || dockHiddenByUser;
-      dockReopenPill.hidden = !selected || !dockHiddenByUser;
+      const hasHistory = undoStack.length > 0 || redoStack.length > 0;
+      controlDock.hidden = dockHiddenByUser || (!selected && !hasHistory);
+      dockReopenPill.hidden = !dockHiddenByUser || (!selected && !hasHistory);
     }
     function saveDockState() {
       try {
@@ -736,6 +922,14 @@
         setDockTab(savedDock.tab || "move", !!savedDock.open);
       }
     } catch (error) { /* keep slim-bar default */ }
+    manualDockCenter.addEventListener("click", function () {
+      if (!selected || typeof sceneApi.focusOn !== "function") return;
+      sceneApi.focusOn(selected);
+      const statusElement = controlDock.querySelector("#manual-dock-status");
+      if (statusElement) statusElement.textContent = "הרכיב הנבחר מורכז במסך.";
+    });
+    undoButton.addEventListener("click", undoHistory);
+    redoButton.addEventListener("click", redoHistory);
     manualDockToggle.addEventListener("click", function () { setDockOpen(!dockOpen); });
     manualDockClose.addEventListener("click", function () {
       dockHiddenByUser = true;
@@ -995,7 +1189,7 @@
     }
 
     function refreshManualDock() {
-      renderDockVisibility();
+      updateHistoryButtons();
       if (!selected) return;
       selectedName.textContent = selected.userData.displayName || "רכיב";
       refreshConnectionManager();
@@ -2527,6 +2721,9 @@
       // deselecting resets the flag (both bar and pill stay hidden).
       if (!object || object !== selected) dockHiddenByUser = false;
       selected = object || null;
+      if (typeof sceneApi.setCameraFocusObject === "function") {
+        sceneApi.setCameraFocusObject(selected);
+      }
       if (!selected) {
         if (isolationOn) setIsolation(false);
         showProperties(false);
@@ -2703,6 +2900,7 @@
 
     restoreLocalProject().then(function () {
       refreshJointEditor();
+      initializeHistory();
     });
   }
 

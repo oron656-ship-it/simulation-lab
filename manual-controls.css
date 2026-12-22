@@ -839,3 +839,39 @@
   border-bottom-right-radius: 0 !important;
 }
 #workspace #manual-dock-reopen { bottom: 6px !important; }
+/* v36: centre button in the fixed bar + edge arrow to a lost component. */
+#manual-control-dock #manual-dock-center {
+  flex: 0 0 auto; min-width: 58px; min-height: 44px !important;
+  padding: 4px 10px !important; font-size: 14px !important; font-weight: 700;
+  border-color: #398fd1 !important; background: #17466b !important;
+  touch-action: manipulation;
+}
+#workspace #camera-focus-indicator {
+  position: absolute; z-index: 65;
+  width: 48px; height: 48px; margin: -24px 0 0 -24px;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid #398fd1; border-radius: 999px;
+  background: rgba(10, 20, 32, .9); color: #8fd0ff;
+  font: inherit; font-size: 20px; line-height: 1;
+  touch-action: manipulation;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+#workspace #camera-focus-indicator[hidden] { display: none !important; }
+#workspace #camera-focus-indicator span { display: block; }
+#manual-control-dock #manual-dock-undo,
+#manual-control-dock #manual-dock-redo {
+  flex: 0 0 auto; min-width: 64px; min-height: 44px !important;
+  padding: 4px 8px !important; font-size: 13px !important; font-weight: 700;
+  touch-action: manipulation;
+}
+#manual-control-dock #manual-dock-undo:disabled,
+#manual-control-dock #manual-dock-redo:disabled,
+#manual-control-dock #manual-dock-center:disabled {
+  opacity: .38; cursor: default;
+}
+@media (max-width: 560px) {
+  #manual-control-dock .manual-dock-heading { display: none !important; }
+  #manual-control-dock #manual-dock-center { min-width: 52px; }
+  #manual-control-dock #manual-dock-undo,
+  #manual-control-dock #manual-dock-redo { min-width: 58px; padding-inline: 5px !important; }
+}

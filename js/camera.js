@@ -8,7 +8,9 @@
     const workspace = options.workspace;
     const renderer = options.renderer;
     const initialPosition = options.initialPosition.clone();
-    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+    const MIN_RADIUS = 2.3;
+    const MAX_RADIUS = 32;
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.03, 120);
     camera.position.copy(initialPosition);
     camera.lookAt(0, 0, 0);
 
@@ -23,16 +25,69 @@
     let wasPinching = false;
     let touchPinching = false;
     let previousTouchDistance = 0;
+    let focusObject = null;
+    let zoomGestureStarted = false;
+
+    function objectBounds(object) {
+      if (!object) return null;
+      object.updateMatrixWorld(true);
+      const bounds = new THREE.Box3().setFromObject(object);
+      return bounds.isEmpty() ? null : bounds;
+    }
+
+    function fitDistance(bounds, margin) {
+      const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+      const verticalFov = THREE.MathUtils.degToRad(camera.fov);
+      const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * Math.max(camera.aspect || 1, 0.2));
+      const limitingFov = Math.min(verticalFov, horizontalFov);
+      return sphere.radius / Math.sin(limitingFov / 2) * (margin || 1);
+    }
+
+    function clampTarget() {
+      target.x = THREE.MathUtils.clamp(target.x, -14, 14);
+      target.y = THREE.MathUtils.clamp(target.y, 0, 7);
+      target.z = THREE.MathUtils.clamp(target.z, -14, 14);
+    }
+
+    function zoomBy(rawFactor) {
+      if (!Number.isFinite(rawFactor) || rawFactor <= 0) return;
+      const factor = THREE.MathUtils.clamp(rawFactor, 0.72, 1.38);
+      const bounds = objectBounds(focusObject);
+      if (bounds) {
+        // Pinch/wheel zoom is anchored to the selected component, not to a
+        // stale orbit target. Move most of the way on the first zoom step,
+        // then keep following its centre so it cannot leave the frame.
+        const center = bounds.getCenter(new THREE.Vector3());
+        const zoomingIn = factor < 1;
+        const amount = zoomGestureStarted
+          ? (zoomingIn ? 0.38 : 0.2)
+          : (zoomingIn ? 0.72 : 0.35);
+        target.lerp(center, amount);
+        zoomGestureStarted = true;
+      }
+      const dynamicMin = bounds
+        ? Math.max(MIN_RADIUS, Math.min(7, fitDistance(bounds, 1) * 0.68))
+        : MIN_RADIUS;
+      radius = THREE.MathUtils.clamp(radius * factor, dynamicMin, MAX_RADIUS);
+      clampTarget();
+      updateCamera();
+    }
+
+    function beginZoomGesture() { zoomGestureStarted = false; }
+    function endZoomGesture() { zoomGestureStarted = false; }
 
     function updateCamera() {
       phi = THREE.MathUtils.clamp(phi, 0.12, Math.PI / 2 - 0.025);
-      radius = THREE.MathUtils.clamp(radius, 1.25, 80);
+      clampTarget();
+      radius = THREE.MathUtils.clamp(radius, MIN_RADIUS, MAX_RADIUS);
       camera.position.set(
         target.x + radius * Math.sin(phi) * Math.sin(theta),
         target.y + radius * Math.cos(phi),
         target.z + radius * Math.sin(phi) * Math.cos(theta)
       );
       camera.lookAt(target);
+      camera.updateMatrixWorld(true);
+      if (typeof updateFocusIndicator === "function") updateFocusIndicator();
     }
 
     function resize() {
@@ -69,6 +124,7 @@
         previousY = event.clientY;
       } else if (pointers.size === 2) {
         wasPinching = true;
+        beginZoomGesture();
         const points = Array.from(pointers.values());
         previousDistance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
       }
@@ -98,8 +154,7 @@
         const points = Array.from(pointers.values());
         const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
         if (previousDistance > 0 && distance > 0) {
-          radius *= previousDistance / distance;
-          updateCamera();
+          zoomBy(previousDistance / distance);
         }
         previousDistance = distance;
       }
@@ -114,6 +169,7 @@
         previousY = remaining.y;
       } else if (pointers.size === 0) {
         wasPinching = false;
+        endZoomGesture();
       }
       canvas.dispatchEvent(new CustomEvent("simulation:viewchange"));
     }
@@ -171,6 +227,7 @@
       if (event.touches.length !== 2) return;
       if (!isAllowedCameraTouch(event.touches[0]) || !isAllowedCameraTouch(event.touches[1])) return;
       touchPinching = true;
+      beginZoomGesture();
       previousTouchDistance = getTouchDistance(event.touches);
       pointers.clear();
       event.preventDefault();
@@ -181,8 +238,7 @@
       if (!isAllowedCameraTouch(event.touches[0]) || !isAllowedCameraTouch(event.touches[1])) return;
       const distance = getTouchDistance(event.touches);
       if (previousTouchDistance > 0 && distance > 0) {
-        radius *= previousTouchDistance / distance;
-        updateCamera();
+        zoomBy(previousTouchDistance / distance);
         canvas.dispatchEvent(new CustomEvent("simulation:viewchange"));
       }
       previousTouchDistance = distance;
@@ -194,6 +250,7 @@
       if (event.touches.length < 2) {
         touchPinching = false;
         previousTouchDistance = 0;
+        endZoomGesture();
         pointers.clear();
       }
     }
@@ -202,6 +259,19 @@
     workspace.addEventListener("touchmove", onTouchMove, { capture: true, passive: false });
     workspace.addEventListener("touchend", onTouchEnd, true);
     workspace.addEventListener("touchcancel", onTouchEnd, true);
+
+    function onWheel(event) {
+      if (!isCameraGestureSurface(event)) return;
+      if (window.__simulationComponentDragging) return;
+      if (window.SimulationComponents && window.SimulationComponents.isDragging &&
+          window.SimulationComponents.isDragging()) return;
+      event.preventDefault();
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? workspace.clientHeight : 1;
+      zoomBy(Math.exp(event.deltaY * unit * 0.0015));
+      endZoomGesture();
+      canvas.dispatchEvent(new CustomEvent("simulation:viewchange"));
+    }
+    workspace.addEventListener("wheel", onWheel, { capture: true, passive: false });
     window.addEventListener("resize", scheduleResize);
     window.addEventListener("orientationchange", scheduleResize);
     window.addEventListener("pageshow", scheduleResize);
@@ -276,6 +346,7 @@
       const forward = -joystickY * 3.2 * delta;
       target.x += Math.cos(theta) * sideways - Math.sin(theta) * forward;
       target.z += -Math.sin(theta) * sideways - Math.cos(theta) * forward;
+      clampTarget();
       if (joystickX !== 0 || joystickY !== 0) updateCamera();
       joystickFrame = window.requestAnimationFrame(joystickTick);
     }
@@ -393,14 +464,74 @@
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     function focusOn(object) {
-      if (!object) return;
-      object.updateMatrixWorld(true);
-      const bounds = new THREE.Box3().setFromObject(object);
-      if (bounds.isEmpty()) return;
+      const bounds = objectBounds(object);
+      if (!bounds) return;
+      focusObject = object;
       bounds.getCenter(target);
-      const sphere = bounds.getBoundingSphere(new THREE.Sphere());
-      radius = THREE.MathUtils.clamp(sphere.radius * 4.8, 3.5, 14);
+      clampTarget();
+      phi = THREE.MathUtils.clamp(phi, 0.55, 1.25);
+      radius = THREE.MathUtils.clamp(fitDistance(bounds, 1.18), 2.8, 18);
+      endZoomGesture();
       updateCamera();
+      updateFocusIndicator();
+      canvas.dispatchEvent(new CustomEvent("simulation:viewchange"));
+    }
+
+    function setFocusObject(object) {
+      focusObject = object || null;
+      endZoomGesture();
+      updateFocusIndicator();
+    }
+
+    // Edge indicator: if the selected component centre leaves the frame
+    // (zoom, orbit, joystick or a drag), a small arrow button at the
+    // nearest edge points toward it and centres it when tapped.
+    const focusIndicator = document.createElement("button");
+    focusIndicator.type = "button";
+    focusIndicator.id = "camera-focus-indicator";
+    focusIndicator.hidden = true;
+    focusIndicator.setAttribute("aria-label", "מרכז את הרכיב הנבחר");
+    focusIndicator.setAttribute("data-no-camera-gesture", "");
+    focusIndicator.innerHTML = '<span aria-hidden="true">➤</span>';
+    workspace.appendChild(focusIndicator);
+    ["pointerdown", "pointermove", "pointerup", "pointercancel",
+     "touchstart", "touchmove", "touchend", "touchcancel",
+     "mousedown", "mousemove", "mouseup", "wheel", "dblclick", "contextmenu"]
+      .forEach(function (type) {
+        focusIndicator.addEventListener(type, function (event) { event.stopPropagation(); },
+          type === "wheel" || type.indexOf("touch") === 0 ? { passive: true } : false);
+      });
+    focusIndicator.addEventListener("click", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (focusObject) focusOn(focusObject);
+    });
+
+    function updateFocusIndicator() {
+      const bounds = objectBounds(focusObject);
+      if (!bounds) { focusIndicator.hidden = true; return; }
+      const center = bounds.getCenter(new THREE.Vector3());
+      const cameraSpace = center.clone().applyMatrix4(camera.matrixWorldInverse);
+      const projected = center.clone().project(camera);
+      const behind = cameraSpace.z > -camera.near;
+      const outside = behind || Math.abs(projected.x) > 0.92 || Math.abs(projected.y) > 0.88;
+      if (!outside) { focusIndicator.hidden = true; return; }
+      let directionX = behind ? -cameraSpace.x : projected.x;
+      let directionY = behind ? cameraSpace.y : -projected.y;
+      if (Math.hypot(directionX, directionY) < 0.001) { directionX = 0; directionY = 1; }
+      const rect = workspace.getBoundingClientRect();
+      const marginX = 36;
+      const marginTop = 82;
+      const marginBottom = 82;
+      const x = THREE.MathUtils.clamp(
+        (projected.x * 0.5 + 0.5) * rect.width, marginX, Math.max(marginX, rect.width - marginX));
+      const y = THREE.MathUtils.clamp(
+        (-projected.y * 0.5 + 0.5) * rect.height, marginTop, Math.max(marginTop, rect.height - marginBottom));
+      focusIndicator.style.left = x + "px";
+      focusIndicator.style.top = y + "px";
+      const angle = Math.atan2(directionY, directionX);
+      focusIndicator.querySelector("span").style.transform = "rotate(" + angle + "rad)";
+      focusIndicator.hidden = false;
     }
 
     function getViewState() {
@@ -432,6 +563,8 @@
       camera: camera,
       resize: resize,
       focusOn: focusOn,
+      setFocusObject: setFocusObject,
+      updateFocusIndicator: updateFocusIndicator,
       getTarget: function () { return target.clone(); },
       reset: reset,
       getViewState: getViewState,
@@ -464,8 +597,12 @@
         workspace.removeEventListener("touchmove", onTouchMove, true);
         workspace.removeEventListener("touchend", onTouchEnd, true);
         workspace.removeEventListener("touchcancel", onTouchEnd, true);
+        workspace.removeEventListener("wheel", onWheel, true);
+        if (focusIndicator.parentNode) focusIndicator.parentNode.removeChild(focusIndicator);
+        focusObject = null;
         touchPinching = false;
         previousTouchDistance = 0;
+        endZoomGesture();
         pointers.clear();
       }
     };

@@ -13,7 +13,7 @@
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xc7d0d7);
-    scene.fog = new THREE.Fog(0xc7d0d7, 18, 42);
+    scene.fog = new THREE.Fog(0xc7d0d7, 30, 78);
 
     const initialCamera = new THREE.Vector3(3, 3, 5);
     const canvas = document.createElement("canvas");
@@ -190,6 +190,7 @@
           try { updater(time, delta); }
           catch (error) { console.error("Scene render updater failed:", error); }
         });
+        cameraController.updateFocusIndicator();
         renderer.render(scene, camera);
         if (running && !contextLost && isPageVisible()) {
           animationFrameId = window.requestAnimationFrame(animate);
@@ -226,6 +227,7 @@
         return function () { sceneDisposers.delete(callback); };
       },
       focusOn: function (object) { cameraController.focusOn(object); },
+      setCameraFocusObject: function (object) { cameraController.setFocusObject(object); },
       getViewTarget: function () { return cameraController.getTarget(); },
       cube: cube,
       axes: axes,
