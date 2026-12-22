@@ -4,9 +4,10 @@
   "use strict";
 
   const DB_NAME = "simulation-lab-test-local";
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
   const PROJECTS_STORE = "projects";
   const VERSIONS_STORE = "versions";
+  const CUSTOM_STORE = "customComponents";
   let databasePromise = null;
 
   function makeId(prefix) {
@@ -42,6 +43,13 @@
           const versions = db.createObjectStore(VERSIONS_STORE, { keyPath: "versionId" });
           versions.createIndex("projectId", "projectId", { unique: false });
           versions.createIndex("createdAt", "createdAt", { unique: false });
+        }
+        // v45: personal component library. Added in the same upgrade
+        // transaction; existing projects/versions are never touched.
+        if (!db.objectStoreNames.contains(CUSTOM_STORE)) {
+          const custom = db.createObjectStore(CUSTOM_STORE, { keyPath: "id" });
+          custom.createIndex("updatedAt", "updatedAt", { unique: false });
+          custom.createIndex("category", "category", { unique: false });
         }
       };
 
@@ -311,6 +319,36 @@
     await done;
   }
 
+  async function saveCustomComponent(definition) {
+    if (!definition || !definition.id) throw new TypeError("saveCustomComponent דורשת הגדרת רכיב עם id.");
+    const db = await openDatabase();
+    const transaction = db.transaction(CUSTOM_STORE, "readwrite");
+    const done = transactionDone(transaction);
+    transaction.objectStore(CUSTOM_STORE).put(definition);
+    await done;
+    return definition;
+  }
+
+  async function listCustomComponents() {
+    const db = await openDatabase();
+    const transaction = db.transaction(CUSTOM_STORE, "readonly");
+    const done = transactionDone(transaction);
+    const records = await requestResult(transaction.objectStore(CUSTOM_STORE).getAll());
+    await done;
+    return records.sort(function (a, b) {
+      return String(a.category || "").localeCompare(String(b.category || ""), "he") ||
+        String(a.name || "").localeCompare(String(b.name || ""), "he");
+    });
+  }
+
+  async function deleteCustomComponent(id) {
+    const db = await openDatabase();
+    const transaction = db.transaction(CUSTOM_STORE, "readwrite");
+    const done = transactionDone(transaction);
+    transaction.objectStore(CUSTOM_STORE).delete(String(id));
+    await done;
+  }
+
   async function getStorageStatus() {
     const estimate = navigator.storage && navigator.storage.estimate
       ? await navigator.storage.estimate()
@@ -339,6 +377,9 @@
     listVersions: listVersions,
     restoreVersion: restoreVersion,
     deleteProject: deleteProject,
+    saveCustomComponent: saveCustomComponent,
+    listCustomComponents: listCustomComponents,
+    deleteCustomComponent: deleteCustomComponent,
     getStorageStatus: getStorageStatus,
     requestPersistentStorage: requestPersistentStorage
   });

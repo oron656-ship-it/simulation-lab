@@ -988,3 +988,83 @@
 @media (prefers-reduced-motion: reduce) {
   #workspace #alignment-indicator { transition: none !important; }
 }
+
+/* v44 full-plant fittings: grouped, compact component library.
+   No animation (Reduce Motion safe); panel scrolls, cards >=44px. */
+#workspace #component-library .component-library-group {
+  margin: 12px 2px 6px;
+  font-size: 13px;
+  color: #9fc6e8;
+}
+#workspace #component-library .component-library-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+#workspace #component-library .component-card {
+  min-height: 48px;
+  text-align: right;
+}
+@media (orientation: portrait) {
+  #workspace #component-library {
+    max-height: min(62dvh, 560px) !important;
+  }
+}
+
+/* v45 parametric builder: compact, touch-isolated, no animation. */
+#workspace #component-builder {
+  position: absolute; z-index: 70;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  right: 12px; left: 12px;
+  max-height: calc(100dvh - 110px); overflow-y: auto;
+  padding: 14px; border: 1px solid #46627c; border-radius: 16px;
+  background: rgba(10, 17, 26, .98); color: #e6edf3;
+  touch-action: pan-y; pointer-events: auto;
+  -webkit-overflow-scrolling: touch;
+}
+#workspace #component-builder[hidden] { display: none !important; }
+#workspace .builder-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#workspace .builder-header button,
+#workspace .builder-open-button,
+#workspace .builder-actions button,
+#workspace .my-component-delete { min-height: 44px; min-width: 44px; }
+#workspace .builder-open-button {
+  width: 100%; margin: 2px 0 8px; border: 1px solid #438bd4; border-radius: 10px;
+  background: #183b5a; color: #fff; font-size: 15px;
+}
+#workspace #builder-preview-wrap { margin: 10px 0; text-align: center; }
+#workspace #builder-preview {
+  width: 100%; height: 180px; display: block; border-radius: 12px;
+  background: radial-gradient(circle at 50% 35%, #22364a, #101a26 72%);
+  touch-action: none;
+}
+#workspace .builder-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+#workspace .builder-fields label { display: grid; gap: 4px; font-size: 13px; color: #b8c8d8; }
+#workspace .builder-fields input,
+#workspace .builder-fields select {
+  min-height: 44px; padding: 9px; border-radius: 8px; font-size: 16px;
+  border: 1px solid #40536a; background: #111b27; color: #fff; width: 100%;
+  box-sizing: border-box;
+}
+#workspace #builder-summary { margin: 10px 0 0; color: #b9f4cf; font-size: 13px; }
+#workspace .builder-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+#workspace .builder-actions button {
+  border: 1px solid #438bd4; border-radius: 10px; background: #183b5a; color: #fff; padding: 10px;
+}
+#workspace #builder-status, #workspace .builder-hint { color: #aebdca; font-size: 13px; }
+#workspace .my-component-row { display: flex; gap: 6px; align-items: stretch; }
+#workspace .my-component-row .component-card { flex: 1; min-height: 48px; }
+#workspace .my-component-delete {
+  border: 1px solid #6b3a3a; border-radius: 10px; background: #2a171b; color: #ffb4b4;
+}
+@media (max-width: 430px) {
+  #workspace .builder-fields { grid-template-columns: 1fr; }
+  #workspace #builder-preview { height: 150px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #workspace #component-builder, #workspace #component-builder * { transition: none !important; animation: none !important; }
+}
+#workspace .my-component-edit {
+  min-height: 44px; min-width: 44px;
+  border: 1px solid #46627c; border-radius: 10px; background: #16283c; color: #b9d9f4;
+}

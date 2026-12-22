@@ -19,6 +19,7 @@
       }
       if (window.SimulationConnectionVisuals) window.SimulationConnectionVisuals.create(sceneApi);
       if (window.SimulationComponents) window.SimulationComponents.initialize(sceneApi);
+      if (window.SimulationBuilder) window.SimulationBuilder.initialize();
     } catch (error) {
       console.error("Simulation Lab startup failed:", error);
       if (typeof window.SimulationError === "function") {

@@ -16,13 +16,22 @@
 
   function areCompatible(a, b) {
     if (!a || !b || a.system !== b.system) return false;
-    if (a.interfaceType && b.interfaceType && a.interfaceType !== b.interfaceType) return false;
+    // Legacy ports say "generic-fluid"; custom parametric ports say
+    // "flange". Both are the same physical flanged fluid interface.
+    const fluidInterfaces = ["generic-fluid", "flange"];
+    if (a.interfaceType && b.interfaceType && a.interfaceType !== b.interfaceType &&
+        !(fluidInterfaces.includes(a.interfaceType) && fluidInterfaces.includes(b.interfaceType))) return false;
     if (a.gender !== "neutral" && b.gender !== "neutral" && a.gender === b.gender) return false;
     const da = Number(a.nominalDiameter);
     const db = Number(b.nominalDiameter);
-    if (Number.isFinite(da) && da > 0 && Number.isFinite(db) && db > 0) {
-      const ratio = Math.max(da, db) / Math.min(da, db);
-      if (ratio > 1.35) return false;
+    // Full-plant fittings (v44) and custom parametric parts (v45) are
+    // real sized parts: they mate only at exactly the same nominal
+    // diameter, even against a legacy component. A diameter change
+    // needs a real reducer component placed by the user, never a
+    // silent adaptation. Legacy tank/pipe/valve/pump pairs keep their
+    // historical behaviour so saved projects still load unchanged.
+    if (a.strictNominal || b.strictNominal) {
+      return Number.isFinite(da) && da > 0 && da === db;
     }
     return true;
   }

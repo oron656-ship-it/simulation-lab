@@ -3,11 +3,28 @@
   "use strict";
 
   const CATALOG = [
-    { id: "tank", name: "מכל", description: "מכל גלילי אנכי", category: "מכלים" },
-    { id: "pipe", name: "צינור", description: "קטע צינור ישר", category: "צנרת" },
-    { id: "valve", name: "ברז", description: "ברז סגירה בסיסי", category: "צנרת" },
-    { id: "pump", name: "משאבה", description: "גוף משאבה ומנוע", category: "מכונות" }
+    { id: "tank", name: "מכל", description: "מכל גלילי אנכי", category: "מכלים ומכונות" },
+    { id: "pipe", name: "צינור ישר", description: "קטע ישר בלבד", category: "מכלים ומכונות" },
+    { id: "valve", name: "ברז", description: "ברז סגירה בסיסי", category: "מכלים ומכונות" },
+    { id: "pump", name: "משאבה", description: "גוף משאבה ומנוע", category: "מכלים ומכונות" },
+    { id: "elbow90", name: "קשת 90°", description: "שינוי כיוון 90° · DN250", category: "אביזרי צנרת" },
+    { id: "elbow45", name: "קשת 45°", description: "שינוי כיוון 45° · DN250", category: "אביזרי צנרת" },
+    { id: "tee", name: "טי", description: "פיצול לשלושה כיוונים · DN250", category: "אביזרי צנרת" },
+    { id: "reducer", name: "מעבר קוטר", description: "DN250 ← DN200", category: "אביזרי צנרת" },
+    { id: "cap", name: "פקק / אוגן עיוור", description: "סגירת קצה קו · DN250", category: "אביזרי צנרת" },
+    { id: "strainer", name: "מסנן יניקה Y", description: "מסנן לפני משאבה · DN250", category: "קו משאבה" },
+    { id: "checkValve", name: "אל־חוזר", description: "זרימה בכיוון החץ · DN250", category: "קו משאבה" },
+    { id: "flexibleConnector", name: "מחבר גמיש", description: "גוף גלי לספיגת רעידות · DN250", category: "קו משאבה" },
+    { id: "pressureGaugeSpool", name: "מד לחץ על צינור", description: "קטע קו עם מד לחץ · DN250", category: "קו משאבה" },
+    { id: "pipeSupport", name: "תמיכת צנרת", description: "עמוד ואוכף, בלי חיבור זרימה", category: "מפעל" },
+    { id: "drain", name: "ניקוז", description: "קצה קו עם ברז ניקוז למטה · DN250", category: "מפעל" },
+    { id: "vent", name: "אוורור", description: "קצה קו עם ברז אוורור למעלה · DN250", category: "מפעל" }
   ];
+  const PLANT_FITTING_TYPES = new Set([
+    "elbow90", "elbow45", "tee", "reducer", "cap", "strainer",
+    "checkValve", "flexibleConnector", "pressureGaugeSpool",
+    "pipeSupport", "drain", "vent"
+  ]);
 
   // ---- Real flange geometry (v39) ----
   // Every fluid port is the outer face of a real flange disc: the port
@@ -26,27 +43,82 @@
   // connector-port contract, so geometry and solver can never drift.
   const COMPONENT_PORTS = {
     tank: [
-      { x: 0.8775, y: 1.02, z: 0, dx: 1, dy: 0, dz: 0, bore: 0.21 },
-      { x: -0.8775, y: 1.02, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.21 },
-      { x: 0, y: 1.02, z: 0.8775, dx: 0, dy: 0, dz: 1, bore: 0.21 },
-      { x: 0, y: 1.02, z: -0.8775, dx: 0, dy: 0, dz: -1, bore: 0.21 },
-      { x: 0, y: 0.01, z: 0, dx: 0, dy: -1, dz: 0, bore: 0.21 }
+      { x: 0.8775, y: 1.02, z: 0, dx: 1, dy: 0, dz: 0, bore: 0.21, dn: 200 },
+      { x: -0.8775, y: 1.02, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.21, dn: 200 },
+      { x: 0, y: 1.02, z: 0.8775, dx: 0, dy: 0, dz: 1, bore: 0.21, dn: 200 },
+      { x: 0, y: 1.02, z: -0.8775, dx: 0, dy: 0, dz: -1, bore: 0.21, dn: 200 },
+      { x: 0, y: 0.01, z: 0, dx: 0, dy: -1, dz: 0, bore: 0.21, dn: 200 }
     ],
     pipe: [
-      { x: -1.0, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.26 },
-      { x: 1.0, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, bore: 0.26 }
+      { x: -1.0, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.26, dn: 250 },
+      { x: 1.0, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, bore: 0.26, dn: 250 }
     ],
     valve: [
-      { x: -0.4, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.32 },
-      { x: 0.4, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, bore: 0.32 }
+      { x: -0.4, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.32, dn: 300 },
+      { x: 0.4, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, bore: 0.32, dn: 300 }
     ],
     pump: [
-      { x: -1.13, y: 0.35, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.26 },
-      { x: 0.72, y: 0.35, z: 0, dx: 1, dy: 0, dz: 0, bore: 0.26 }
+      { x: -1.13, y: 0.35, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.26, dn: 250 },
+      { x: 0.72, y: 0.35, z: 0, dx: 1, dy: 0, dz: 0, bore: 0.26, dn: 250 }
+    ],
+    // Full-plant building blocks (v44). Centreline height 0.30 m.
+    // Every port below is a real flange face; direction changes only
+    // in elbows/tee and diameter changes only in the reducer.
+    elbow90: [
+      { x: -0.60, y: 0.30, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.26, dn: 250 },
+      { x: 0, y: 0.30, z: 0.60, dx: 0, dy: 0, dz: 1, bore: 0.26, dn: 250 }
+    ],
+    elbow45: [
+      { x: -0.60, y: 0.30, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.26, dn: 250 },
+      { x: -0.005, y: 0.30, z: 0.259, dx: Math.SQRT1_2, dy: 0, dz: Math.SQRT1_2, bore: 0.26, dn: 250 }
+    ],
+    tee: [
+      { x: -0.55, y: 0.30, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.26, dn: 250 },
+      { x: 0.55, y: 0.30, z: 0, dx: 1, dy: 0, dz: 0, bore: 0.26, dn: 250 },
+      { x: 0, y: 0.30, z: 0.55, dx: 0, dy: 0, dz: 1, bore: 0.26, dn: 250 }
+    ],
+    reducer: [
+      { x: -0.45, y: 0.30, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.26, dn: 250 },
+      { x: 0.45, y: 0.30, z: 0, dx: 1, dy: 0, dz: 0, bore: 0.21, dn: 200 }
+    ],
+    cap: [
+      { x: -0.18, y: 0.30, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.26, dn: 250 }
+    ],
+    strainer: [
+      { x: -0.55, y: 0.30, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.26, dn: 250 },
+      { x: 0.55, y: 0.30, z: 0, dx: 1, dy: 0, dz: 0, bore: 0.26, dn: 250 }
+    ],
+    checkValve: [
+      { x: -0.50, y: 0.30, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.26, dn: 250 },
+      { x: 0.50, y: 0.30, z: 0, dx: 1, dy: 0, dz: 0, bore: 0.26, dn: 250 }
+    ],
+    flexibleConnector: [
+      { x: -0.55, y: 0.30, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.26, dn: 250 },
+      { x: 0.55, y: 0.30, z: 0, dx: 1, dy: 0, dz: 0, bore: 0.26, dn: 250 }
+    ],
+    pressureGaugeSpool: [
+      { x: -0.55, y: 0.30, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.26, dn: 250 },
+      { x: 0.55, y: 0.30, z: 0, dx: 1, dy: 0, dz: 0, bore: 0.26, dn: 250 }
+    ],
+    pipeSupport: [],
+    drain: [
+      { x: -0.35, y: 0.30, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.26, dn: 250 }
+    ],
+    vent: [
+      { x: -0.35, y: 0.30, z: 0, dx: -1, dy: 0, dz: 0, bore: 0.26, dn: 250 }
     ]
   };
 
-  function createComponent(type, THREE) {
+  function createComponent(type, THREE, customDefinition) {
+    // Custom parametric parts (v45) are built by their own module from
+    // the embedded definition; they expose the exact same userData
+    // contract (componentId/connectorPorts/dimensions) as built-ins.
+    if (type === "customFlangedSpool") {
+      if (!window.SimulationCustomComponents) {
+        throw new Error("מודול הרכיבים המותאמים לא נטען.");
+      }
+      return window.SimulationCustomComponents.build(customDefinition, THREE);
+    }
     const group = new THREE.Group();
     group.userData.componentType = type;
     group.userData.transformSpace = "local";
@@ -62,6 +134,10 @@
     const gasketMaterial = new THREE.MeshStandardMaterial({ color: 0x161d24, metalness: 0.15, roughness: 0.85 });
     const boltMaterial = new THREE.MeshStandardMaterial({ color: 0x333f4c, metalness: 0.8, roughness: 0.38 });
     const boreMaterial = new THREE.MeshStandardMaterial({ color: 0x0b1118, metalness: 0.2, roughness: 0.9 });
+    const rubber = new THREE.MeshStandardMaterial({ color: 0x1d242c, metalness: 0.05, roughness: 0.92 });
+    const safetyOrange = new THREE.MeshStandardMaterial({ color: 0xe07b24, metalness: 0.25, roughness: 0.5 });
+    const gaugeFace = new THREE.MeshStandardMaterial({ color: 0xf2f5f7, metalness: 0.05, roughness: 0.55 });
+    const supportSteel = new THREE.MeshStandardMaterial({ color: 0x315a7d, metalness: 0.55, roughness: 0.45 });
 
     function part(geometry, material, x, y, z) {
       const mesh = new THREE.Mesh(geometry, material);
@@ -70,6 +146,43 @@
       mesh.receiveShadow = true;
       group.add(mesh);
       return mesh;
+    }
+
+    // Straight round bar/pipe between two local points (real fitting
+    // bodies, branches and small-bore drain/vent lines).
+    function barBetween(a, b, radius, material, segments) {
+      const start = new THREE.Vector3(a[0], a[1], a[2]);
+      const end = new THREE.Vector3(b[0], b[1], b[2]);
+      const direction = end.clone().sub(start);
+      const length = direction.length();
+      const mesh = part(new THREE.CylinderGeometry(radius, radius, length, segments || 20),
+        material || metal,
+        (start.x + end.x) / 2, (start.y + end.y) / 2, (start.z + end.z) / 2);
+      mesh.quaternion.setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0), direction.normalize());
+      return mesh;
+    }
+    // Smooth bent tube along sampled centreline points (elbows).
+    function bentTube(points, radius, material) {
+      const curve = new THREE.CatmullRomCurve3(points.map(function (point) {
+        return new THREE.Vector3(point[0], point[1], point[2]);
+      }));
+      return part(new THREE.TubeGeometry(curve, 28, radius, 20, false), material || metal, 0, 0, 0);
+    }
+    function arcPoints(center, radius, fromAngle, toAngle, y) {
+      const points = [];
+      for (let i = 0; i <= 10; i += 1) {
+        const angle = fromAngle + (toAngle - fromAngle) * (i / 10);
+        points.push([center[0] + Math.cos(angle) * radius, y,
+          center[1] + Math.sin(angle) * radius]);
+      }
+      return points;
+    }
+    // Horizontal spool body ending at both flange backs.
+    function spoolBody(halfFace, radius, material) {
+      return part(new THREE.CylinderGeometry(radius, radius,
+        (halfFace - FLANGE_THICKNESS) * 2, 24), material || metal, 0, 0.30, 0)
+        .rotation.z = Math.PI / 2;
     }
 
     // Build one flange whose mating face is the group origin (local z=0)
@@ -203,6 +316,125 @@
       group.userData.dimensions = { length: 1.85, width: 0.84, height: 0.9, unit: "m" };
     }
 
+    else if (type === "elbow90") {
+      // Quarter bend, radius 0.45 m, with short straight tangents to
+      // each flange back. Ports face -X and +Z (90 degrees apart).
+      bentTube([[-0.53, 0.30, 0], [-0.45, 0.30, 0]]
+        .concat(arcPoints([-0.45, 0.45], 0.45, -Math.PI / 2, 0, 0.30))
+        .concat([[0, 0.30, 0.53]]), 0.13, metal);
+      group.userData.dimensions = { length: 0.6, diameter: 0.26, unit: "m" };
+    } else if (type === "elbow45") {
+      // 45-degree bend on the same 0.45 m radius; outlet axis at 45
+      // degrees to the inlet axis in the floor plane.
+      bentTube([[-0.53, 0.30, 0], [-0.45, 0.30, 0]]
+        .concat(arcPoints([-0.45, 0.45], 0.45, -Math.PI / 2, -Math.PI / 4, 0.30))
+        .concat([[-0.055, 0.30, 0.209]]), 0.13, metal);
+      group.userData.dimensions = { length: 0.6, diameter: 0.26, unit: "m" };
+    } else if (type === "tee") {
+      spoolBody(0.55, 0.13, metal);
+      barBetween([0, 0.30, 0], [0, 0.30, 0.48], 0.13, metal, 24);
+      part(new THREE.SphereGeometry(0.145, 24, 16), metal, 0, 0.30, 0);
+      group.userData.dimensions = { length: 1.1, diameter: 0.26, unit: "m" };
+    } else if (type === "reducer") {
+      // Concentric reducer DN250 -> DN200: the only place diameter
+      // changes. Cone ends at both flange backs.
+      const cone = part(new THREE.CylinderGeometry(0.105, 0.13, 0.76, 28), metal, 0, 0.30, 0);
+      cone.rotation.z = -Math.PI / 2; // small end toward +X (DN200)
+      group.userData.dimensions = { length: 0.9, diameter: 0.26, unit: "m" };
+    } else if (type === "cap") {
+      // Blind flange: solid disc and shallow dome behind the mating
+      // flange, closing the line end.
+      part(new THREE.CylinderGeometry(0.19, 0.19, 0.08, 32), flangeSteel, -0.07, 0.30, 0)
+        .rotation.z = Math.PI / 2;
+      const dome = part(new THREE.SphereGeometry(0.17, 28, 16), flangeSteel, -0.01, 0.30, 0);
+      dome.scale.set(0.45, 1, 1);
+      group.userData.dimensions = { length: 1.1, diameter: 0.26, unit: "m" };
+    } else if (type === "strainer") {
+      // Y-strainer: straight body plus angled screen leg with a
+      // bolted cover cap pointing down-forward for cleaning.
+      spoolBody(0.55, 0.14, metal);
+      part(new THREE.SphereGeometry(0.16, 24, 16), accent, -0.05, 0.30, 0);
+      barBetween([-0.05, 0.30, 0], [0.16, 0.10, 0.16], 0.085, metal, 20);
+      const cover = barBetween([0.16, 0.10, 0.16], [0.20, 0.055, 0.20], 0.105, flangeSteel, 24);
+      cover.name = "strainer-cover";
+      group.userData.dimensions = { length: 1.1, diameter: 0.26, unit: "m" };
+    } else if (type === "checkValve") {
+      spoolBody(0.50, 0.14, metal);
+      part(new THREE.SphereGeometry(0.20, 26, 18), accent, 0, 0.30, 0);
+      part(new THREE.CylinderGeometry(0.07, 0.07, 0.10, 18), flangeSteel, 0, 0.50, 0);
+      // Raised flow-direction arrow on top, pointing +X (port 1 -> 2).
+      barBetween([-0.20, 0.56, 0], [0.10, 0.56, 0], 0.025, safetyOrange, 10);
+      const arrowHead = part(new THREE.ConeGeometry(0.065, 0.16, 16), safetyOrange, 0.18, 0.56, 0);
+      arrowHead.rotation.z = -Math.PI / 2;
+      arrowHead.name = "flow-arrow";
+      group.userData.flowDirection = "+X";
+      group.userData.dimensions = { length: 1.0, diameter: 0.26, unit: "m" };
+    } else if (type === "flexibleConnector") {
+      // Rubber bellows between the two flanges: dark core plus
+      // corrugated rings, no rigid straight pipe look.
+      spoolBody(0.55, 0.115, rubber);
+      for (let i = 0; i < 7; i += 1) {
+        const ring = part(new THREE.TorusGeometry(0.145, 0.038, 12, 28), rubber,
+          -0.33 + i * 0.11, 0.30, 0);
+        ring.rotation.y = Math.PI / 2;
+      }
+      [-0.44, 0.44].forEach(function (x) {
+        part(new THREE.CylinderGeometry(0.155, 0.155, 0.07, 24), flangeSteel, x, 0.30, 0)
+          .rotation.z = Math.PI / 2;
+      });
+      group.userData.dimensions = { length: 1.1, diameter: 0.26, unit: "m" };
+    } else if (type === "pressureGaugeSpool") {
+      spoolBody(0.55, 0.13, metal);
+      barBetween([0, 0.36, 0], [0, 0.60, 0], 0.028, flangeSteel, 12);
+      part(new THREE.SphereGeometry(0.045, 16, 12), accent, 0, 0.47, 0); // isolation cock
+      const gauge = part(new THREE.CylinderGeometry(0.145, 0.145, 0.055, 32), dark, 0, 0.74, 0);
+      gauge.rotation.x = Math.PI / 2;
+      const face = part(new THREE.CylinderGeometry(0.125, 0.125, 0.012, 32), gaugeFace, 0, 0.74, 0.032);
+      face.rotation.x = Math.PI / 2;
+      const needle = part(new THREE.BoxGeometry(0.012, 0.095, 0.008), safetyOrange, 0.028, 0.765, 0.042);
+      needle.rotation.z = -0.7;
+      needle.name = "gauge-needle";
+      group.userData.dimensions = { length: 1.1, diameter: 0.26, unit: "m" };
+    } else if (type === "pipeSupport") {
+      // No flow port: base plate, post and saddle cradling a pipe
+      // whose centreline sits at 0.30 m.
+      part(new THREE.BoxGeometry(0.52, 0.06, 0.52), supportSteel, 0, 0.03, 0);
+      part(new THREE.BoxGeometry(0.10, 0.14, 0.10), supportSteel, 0, 0.10, 0);
+      part(new THREE.BoxGeometry(0.30, 0.05, 0.34), supportSteel, 0, 0.145, 0);
+      const saddle = part(new THREE.TorusGeometry(0.155, 0.028, 10, 24, Math.PI),
+        flangeSteel, 0, 0.30, 0);
+      // Lower half-arc in the YZ plane: cradle under the pipe, open up.
+      saddle.rotation.set(Math.PI, Math.PI / 2, 0);
+      [-0.20, 0.20].forEach(function (x) {
+        [-0.20, 0.20].forEach(function (z) {
+          part(new THREE.CylinderGeometry(0.022, 0.022, 0.05, 6), boltMaterial, x, 0.075, z);
+        });
+      });
+      group.userData.dimensions = { height: 0.33, width: 0.52, unit: "m" };
+    } else if (type === "drain") {
+      // End-of-line drain: DN250 flange, closed body, small-bore
+      // valved leg pointing down.
+      barBetween([-0.28, 0.30, 0], [0.10, 0.30, 0], 0.13, metal, 24);
+      part(new THREE.SphereGeometry(0.135, 24, 16), metal, 0.10, 0.30, 0);
+      barBetween([0.05, 0.30, 0], [0.05, 0.07, 0], 0.035, metal, 14);
+      part(new THREE.SphereGeometry(0.055, 18, 12), accent, 0.05, 0.17, 0);
+      const handle = part(new THREE.TorusGeometry(0.075, 0.016, 8, 22), safetyOrange, 0.05, 0.17, 0.09);
+      handle.name = "drain-valve-handle";
+      part(new THREE.CylinderGeometry(0.032, 0.032, 0.012, 16), boreMaterial, 0.05, 0.065, 0);
+      group.userData.dimensions = { length: 1.1, diameter: 0.26, unit: "m" };
+    } else if (type === "vent") {
+      // End-of-line vent: DN250 flange, closed body, small-bore
+      // valved riser pointing up.
+      barBetween([-0.28, 0.30, 0], [0.10, 0.30, 0], 0.13, metal, 24);
+      part(new THREE.SphereGeometry(0.135, 24, 16), metal, 0.10, 0.30, 0);
+      barBetween([0.05, 0.30, 0], [0.05, 0.78, 0], 0.035, metal, 14);
+      part(new THREE.SphereGeometry(0.055, 18, 12), accent, 0.05, 0.56, 0);
+      const handle = part(new THREE.TorusGeometry(0.075, 0.016, 8, 22), safetyOrange, 0.05, 0.56, 0.09);
+      handle.name = "vent-valve-handle";
+      part(new THREE.CylinderGeometry(0.045, 0.035, 0.06, 16), flangeSteel, 0.05, 0.80, 0);
+      group.userData.dimensions = { length: 1.1, diameter: 0.26, unit: "m" };
+    }
+
     // One real flange per port, face exactly on the port point.
     (COMPONENT_PORTS[type] || []).forEach(function (spec, index) {
       addFlange(spec, index);
@@ -229,8 +461,9 @@
         id: type + "-fluid-" + index,
         system: point.kind || "fluid",
         interfaceType: "generic-fluid",
-        nominalDiameter: null,
-        sizeVerified: false,
+        nominalDiameter: point.dn || null,
+        sizeVerified: !!point.dn,
+        strictNominal: PLANT_FITTING_TYPES.has(type),
         gender: "neutral",
         position: [point.x, point.y, point.z],
         axis: [point.dx, point.dy, point.dz],
@@ -770,13 +1003,22 @@
     panel.hidden = true;
     panel.innerHTML =
       '<div class="component-library-header"><strong>ספריית רכיבים</strong><button type="button" id="open-component-manager">ניהול רכיבים</button><button type="button" id="open-assembly-manager">מבנה מכלולים</button><button type="button" id="close-component-library" aria-label="סגור ספרייה">✕</button></div>' +
-      '<p class="component-library-hint">בחר רכיב כדי להוסיף אותו למרחב התלת־ממדי.</p>' +
-      '<div class="component-library-grid">' +
-      CATALOG.map(function (item) {
-        return '<button type="button" class="component-card" data-component="' + item.id + '">' +
-          '<span class="component-card-icon" aria-hidden="true">' + ({ tank: "▤", pipe: "━", valve: "◉", pump: "⚙" }[item.id]) + '</span>' +
-          '<span><strong>' + item.name + '</strong><small>' + item.description + '</small></span></button>';
-      }).join("") + '</div><p id="component-library-status" role="status">טוען את הפרויקט השמור...</p>';
+      '<p class="component-library-hint">אבני בניין: בחר רכיב, הצב וסדר בעצמך. אין בנייה אוטומטית.</p>' +
+      ["מכלים ומכונות", "אביזרי צנרת", "קו משאבה", "מפעל"].map(function (category) {
+        return '<h3 class="component-library-group">' + category + '</h3>' +
+          '<div class="component-library-grid">' +
+          CATALOG.filter(function (item) { return item.category === category; })
+            .map(function (item) {
+              return '<button type="button" class="component-card" data-component="' + item.id + '">' +
+                '<span class="component-card-icon" aria-hidden="true">' +
+                ({ tank: "▤", pipe: "━", valve: "◉", pump: "⚙", elbow90: "⌐", elbow45: "╲",
+                   tee: "┬", reducer: "▽", cap: "⬤", strainer: "Y", checkValve: "➔",
+                   flexibleConnector: "∿", pressureGaugeSpool: "◔", pipeSupport: "⊥",
+                   drain: "↓", vent: "↑" }[item.id] || "•") + '</span>' +
+                '<span><strong>' + item.name + '</strong><small>' + item.description + '</small></span></button>';
+            }).join("") + '</div>';
+      }).join("") +
+      '<p id="component-library-status" role="status">טוען את הפרויקט השמור...</p>';
     workspace.appendChild(panel);
 
     const manager = document.createElement("section");
@@ -1318,7 +1560,12 @@
           dimensions: Object.assign({}, object.userData.dimensions || {}),
           baseDimensions: Object.assign({}, object.userData.baseDimensions || object.userData.dimensions || {}),
           transformSpace: object.userData.transformSpace === "global" ? "global" : "local",
-          snapEnabled: object.userData.snapEnabled !== false
+          snapEnabled: object.userData.snapEnabled !== false,
+          // Custom parts embed their full definition so the project
+          // restores identically even if the personal library changed.
+          customId: object.userData.customId || null,
+          customDefinition: object.userData.customDefinition
+            ? JSON.parse(JSON.stringify(object.userData.customDefinition)) : null
         });
       });
       return {
@@ -1418,7 +1665,16 @@
             object = null;
           }
           if (!object) {
-            object = createComponent(saved.type, THREE);
+            object = createComponent(saved.type, THREE, saved.customDefinition);
+            object.userData.componentId = saved.id;
+            sceneApi.scene.add(object);
+          }
+          if (saved.type === "customFlangedSpool" && object.userData.customDefinition &&
+              JSON.stringify(object.userData.customDefinition.parameters) !==
+              JSON.stringify(saved.customDefinition && saved.customDefinition.parameters)) {
+            sceneApi.scene.remove(object);
+            disposeComponent(object);
+            object = createComponent(saved.type, THREE, saved.customDefinition);
             object.userData.componentId = saved.id;
             sceneApi.scene.add(object);
           }
@@ -1565,7 +1821,9 @@
       const ids = new Set();
       for (const saved of data.components) {
         if (!saved || typeof saved !== "object" ||
-            !CATALOG.some(function (item) { return item.id === saved.type; }) ||
+            !(CATALOG.some(function (item) { return item.id === saved.type; }) ||
+              (saved.type === "customFlangedSpool" && window.SimulationCustomComponents &&
+               window.SimulationCustomComponents.validateDefinition(saved.customDefinition).valid)) ||
             typeof saved.id !== "string" || !saved.id || saved.id.length > 200 || ids.has(saved.id)) {
           return { valid: false, reason: "נמצא רכיב לא תקין או מזהה כפול." };
         }
@@ -1669,7 +1927,7 @@
               : window.SimulationAssembly.create({ name: "המכלול הראשי" });
           }
           data.components.forEach(function (saved) {
-            const object = createComponent(saved.type, THREE);
+            const object = createComponent(saved.type, THREE, saved.customDefinition);
             object.userData.componentId = saved.id;
             object.userData.displayName = saved.name || object.userData.displayName;
             object.position.fromArray(saved.position);
@@ -2068,9 +2326,17 @@
         renderReconnectOptions();
         return;
       }
+      if (!(selected.userData.connectorPorts || []).length) {
+        dockStatus.textContent = "לרכיב הזה אין פורט זרימה — תמיכת צנרת רק תומכת בצינור ואינה מחברת זרימה.";
+        return;
+      }
       const match = findStraightAxisMatch();
       if (!match) {
         dockStatus.textContent = "לא נמצאה נקודת חיבור פנויה ותואמת בקרבת הרכיב. קרב אותו לקו החיבור ונסה שוב.";
+        return;
+      }
+      if (match.boreMismatch) {
+        dockStatus.textContent = boreMismatchMessage(match.boreMismatch);
         return;
       }
       const targetName = match.candidate.userData.displayName || "רכיב";
@@ -2154,7 +2420,8 @@
           const matches = window.SimulationConnectors.findMatchesForPort(
             selected, sourcePort.id, sceneApi.scene, THREE, 0.15
           ).filter(function (match) {
-            return faceToFaceState(selected, match.sourcePort, match.candidate, match.targetPort).ok;
+            return faceToFaceState(selected, match.sourcePort, match.candidate, match.targetPort).ok &&
+              !boreMismatch(selected, match.sourcePort, match.candidate, match.targetPort);
           });
           if (!matches.length) {
             const note = document.createElement("small");
@@ -2395,6 +2662,28 @@
         axisDot: axisDot
       };
     }
+    // Real-size rule for plant fittings and custom parts: when either
+    // side is a v44 fitting or a v45 custom part, flange bores must
+    // match. Different diameters need a reducer the user places;
+    // the app never adapts a pipe or flange silently to hide it.
+    // Legacy-to-legacy pairs keep the historical behaviour.
+    const BORE_MATCH_TOLERANCE = 0.012; // 12 mm
+    function boreMismatch(objectA, portA, objectB, portB) {
+      const aNew = PLANT_FITTING_TYPES.has(objectA.userData.componentType) ||
+        objectA.userData.componentType === "customFlangedSpool";
+      const bNew = PLANT_FITTING_TYPES.has(objectB.userData.componentType) ||
+        objectB.userData.componentType === "customFlangedSpool";
+      if (!aNew && !bNew) return null;
+      const boreA = worldFlangeState(objectA, portA, THREE).boreDiameter;
+      const boreB = worldFlangeState(objectB, portB, THREE).boreDiameter;
+      if (Math.abs(boreA - boreB) <= BORE_MATCH_TOLERANCE) return null;
+      return { boreA: boreA, boreB: boreB };
+    }
+    function boreMismatchMessage(mismatch) {
+      return "הקטרים אינם שווים (" + Math.round(mismatch.boreA * 1000) +
+        " מ״מ מול " + Math.round(mismatch.boreB * 1000) +
+        " מ״מ). במציאות צריך מעבר קוטר מתאים בין הרכיבים — הוסף מעבר קוטר מהספרייה וחבר דרכו, או שנה גודל רכיב מהתפריט. לא נוצר חיבור ולא שונה קוטר אוטומטית.";
+    }
     function componentBelowFloor(object) {
       object.updateMatrixWorld(true);
       const bounds = new THREE.Box3().setFromObject(object);
@@ -2406,7 +2695,9 @@
     function alignFaceToFace(match, adaptDiameter) {
       const moving = match && (match.moving || selected);
       if (!moving || !match || !window.SimulationConnectors) return false;
-      if (adaptDiameter && moving.userData.componentType === "pipe") {
+      if (adaptDiameter && moving.userData.componentType === "pipe" &&
+          !PLANT_FITTING_TYPES.has(match.candidate.userData.componentType) &&
+          match.candidate.userData.componentType !== "customFlangedSpool") {
         const diameter = targetPortDiameter(match.candidate, match.targetPort);
         moving.scale.y = diameter / 0.26;
         moving.scale.z = diameter / 0.26;
@@ -2451,6 +2742,7 @@
         });
       }
       let best = null;
+      let bestMismatch = null;
       getSceneComponents().forEach(function (other) {
         if (other === selected) return;
         const orientations = [];
@@ -2473,6 +2765,14 @@
                 sourceState.position, targetState.position, targetState.axis);
               if (metrics.axial < -0.35 || metrics.axial > 4.0 ||
                   metrics.lateral > 3.0) return;
+              const mismatch = boreMismatch(
+                orientation.moving, sourcePort, orientation.target, targetPort);
+              if (mismatch) {
+                if (!bestMismatch || metrics.score < bestMismatch.score) {
+                  bestMismatch = { score: metrics.score, mismatch: mismatch };
+                }
+                return;
+              }
               let score = metrics.score;
               // A vertical (bottom) port would stand the pipe upright:
               // possible, but never preferred over a side port.
@@ -2495,6 +2795,9 @@
           });
         });
       });
+      if (!best && bestMismatch) {
+        return { boreMismatch: bestMismatch.mismatch };
+      }
       return best;
     }
     // Scaling (general / height / dimensions / pipe sliders), connected
@@ -2697,6 +3000,8 @@
         for (let j = 0; j < matches.length; j += 1) {
           const match = matches[j];
           if (!faceToFaceState(selected, match.sourcePort, match.candidate, match.targetPort).ok) continue;
+          const mismatch = boreMismatch(selected, match.sourcePort, match.candidate, match.targetPort);
+          if (mismatch) return boreMismatchMessage(mismatch);
           const sourceFlange = worldFlangeState(selected, match.sourcePort, THREE);
           const targetFlange = worldFlangeState(match.candidate, match.targetPort, THREE);
           if (!flangeOuterDiametersEqual(
@@ -3045,7 +3350,8 @@
     function duplicateSelectedComponent() {
       if (!selected || !storageReady) return;
       const source = selected;
-      const copy = createComponent(source.userData.componentType, THREE);
+      const copy = createComponent(source.userData.componentType, THREE,
+        source.userData.customDefinition);
       copy.position.copy(source.position).add(new THREE.Vector3(0.7, 0, 0.7));
       copy.quaternion.copy(source.quaternion);
       copy.scale.copy(source.scale);
@@ -4428,6 +4734,36 @@
       return originalRender(scene, camera);
     };
 
+    // Builder hook (v45): the parametric builder module adds a custom
+    // part through the exact same spawn path as a library card, so
+    // grid bounds, selection, history and saving behave identically.
+    window.SimulationComponentsBuilderHook = {
+      isReady: function () { return storageReady; },
+      failureReason: function () { return storageFailed ? storageFailureReason : ""; },
+      addCustom: function (definition) {
+        if (!storageReady) return null;
+        const object = createComponent("customFlangedSpool", THREE, definition);
+        count += 1;
+        const viewTarget = typeof sceneApi.getViewTarget === "function"
+          ? sceneApi.getViewTarget() : new THREE.Vector3(0, 0, 0);
+        object.position.set(viewTarget.x, 0, viewTarget.z);
+        sceneApi.scene.add(object);
+        enforceFloorClearance(object);
+        clampObjectsToGrid([object], {
+          centerIfOversize: true,
+          message: "הרכיב החדש הוזז לתוך הגריד."
+        });
+        const gridMessage = takeGridNotice();
+        selectObject(object);
+        if (typeof sceneApi.focusOn === "function") sceneApi.focusOn(object);
+        dockStatus.textContent = gridMessage ||
+          (object.userData.displayName + " נוסף לסצנה. גרור וסדר בעצמך.");
+        persistNow();
+        refreshComponentManager();
+        return object;
+      }
+    };
+
     restoreLocalProject().then(function () {
       refreshJointEditor();
       initializeHistory();
@@ -4469,6 +4805,10 @@
       normalize360: normalizeDegrees360,
       shortestDelta: shortestAngleDelta,
       format: formatAngleDegrees
+    },
+    _plantFittings: {
+      types: Array.from(PLANT_FITTING_TYPES),
+      catalog: CATALOG
     },
     _alignment: {
       toleranceM: ALIGNMENT_TOLERANCE_M,
