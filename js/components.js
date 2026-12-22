@@ -242,8 +242,9 @@
           item.setAttribute("aria-pressed", String(item === button));
         });
         manualStatus.textContent = manualMode === "move" ?
-          "מצב הזזה: גרור כדור צבעוני לאורך הציר הרצוי." :
+          "מצב הזזה: גרור את גוף הרכיב להזזה, או כדור צבעוני לאורך הציר הרצוי." :
           "מצב שינוי גודל: גרור קובייה צבעונית בקצה הציר.";
+        updateBodyDragProxy();
         scheduleSave();
       });
     });
@@ -622,6 +623,7 @@
     const gizmoHandles = [];
     // Fault 2 touch manipulation state.
     const pipeEndHandles = [];
+    let bodyDragProxy = null;
     let isolationOn = false;
     const isolationSavedMaterials = new Map();
     let radialMenu = null;
@@ -668,10 +670,15 @@
             '<button type="button" data-move="x+" aria-label="ימינה">▶</button>' +
             '<button type="button" data-move="z+" aria-label="אחורה">▼</button>' +
           '</div>' +
+          '<small id="body-drag-hint">גרור את גוף הרכיב להזזה</small>' +
           '<div class="manual-scale"><strong>גודל</strong><button type="button" data-scale="down" aria-label="הקטן">−</button><input id="manual-scale-range" type="range" min="25" max="300" value="100"><button type="button" data-scale="up" aria-label="הגדל">+</button><output id="manual-scale-value">100%</output></div>' +
         '</div>' +
         '<div class="manual-dock-right">' +
-          '<div class="manual-control-group"><strong>סיבוב</strong><div class="manual-button-row"><button type="button" data-rotate="-15">↶</button><button type="button" data-rotate="15">↷</button></div></div>' +
+          '<div class="manual-control-group" id="rotation-controls"><strong>סיבוב ובחירת זווית</strong>' +
+            '<div class="manual-button-row rotation-step-row"><button type="button" data-rotate="-15" aria-label="סובב מינוס 15 מעלות">↶ 15°−</button><button type="button" data-rotate="-5" aria-label="סובב מינוס 5 מעלות">5°−</button><button type="button" data-rotate="5" aria-label="סובב פלוס 5 מעלות">5°+</button><button type="button" data-rotate="15" aria-label="סובב פלוס 15 מעלות">15°+ ↷</button></div>' +
+            '<div class="pipe-control-row rotation-angle-row"><label for="rotation-angle-range">זווית</label><button type="button" data-rotate="-5" aria-label="הקטן זווית">−</button><input id="rotation-angle-range" type="range" min="-180" max="180" step="5" value="0"><button type="button" data-rotate="5" aria-label="הגדל זווית">+</button><output id="rotation-angle-value">0°</output></div>' +
+            '<div class="manual-button-row rotation-preset-row"><button type="button" data-rotate-preset="0">0°</button><button type="button" data-rotate-preset="45">45°</button><button type="button" data-rotate-preset="90">90°</button><button type="button" data-rotate-preset="180">180°</button></div>' +
+            '<small id="rotation-note"></small></div>' +
           '<div class="manual-control-group"><strong>הרמה / הנמכה של כל הרכיב</strong><div class="manual-button-row"><button type="button" data-lift="1">⬆ הרם</button><button type="button" data-lift="-1">⬇ הורד</button></div></div>' +
           '<div class="manual-control-group"><strong>ממד הגובה (מידע בלבד)</strong><div class="manual-button-row"><output id="manual-height-value">0.00</output><span>לשינוי ממד השתמש במאפייני הרכיב</span></div></div>' +
           '<div class="manual-control-group"><strong>דיוק תנועה</strong><div class="manual-button-row manual-precision"><button type="button" data-step="0.25" aria-pressed="true">25 ס"מ</button><button type="button" data-step="0.5">50 ס"מ</button><button type="button" data-step="1">1 מטר</button></div></div>' +
@@ -680,7 +687,6 @@
       '</div>' +
       '<div id="pipe-controls" hidden>' +
         '<strong>בקרת צינור</strong>' +
-        '<div class="pipe-control-row"><label for="pipe-angle-range">זווית</label><button type="button" data-pipe-step="angle:-15" aria-label="סובב שמאלה">−</button><input id="pipe-angle-range" type="range" min="-180" max="180" step="15" value="0"><button type="button" data-pipe-step="angle:15" aria-label="סובב ימינה">+</button><output id="pipe-angle-value">0°</output></div>' +
         '<div class="pipe-control-row"><label for="pipe-length-range">אורך</label><button type="button" data-pipe-step="length:-0.1" aria-label="קצר">−</button><input id="pipe-length-range" type="range" min="0.4" max="6" step="0.05" value="2"><button type="button" data-pipe-step="length:0.1" aria-label="הארך">+</button><output id="pipe-length-value">2.00 מ׳</output></div>' +
         '<div class="pipe-control-row"><label for="pipe-diameter-range">קוטר</label><button type="button" data-pipe-step="diameter:-0.02" aria-label="הקטן קוטר">−</button><input id="pipe-diameter-range" type="range" min="0.1" max="0.8" step="0.01" value="0.26"><button type="button" data-pipe-step="diameter:0.02" aria-label="הגדל קוטר">+</button><output id="pipe-diameter-value">0.26 מ׳</output></div>' +
         '<small id="pipe-controls-note">אפשר גם לגרור את קצה הצינור עצמו. בחיבור לנקודה קטנה או גדולה יותר, זווית וקוטר הצינור יותאמו — בלי רכיב מתאם.</small>' +
@@ -731,6 +737,7 @@
     rotationScopeSelect.addEventListener("change", function () {
       rotationScope = ["single", "direct", "all"].includes(rotationScopeSelect.value) ? rotationScopeSelect.value : "single";
       dockStatus.textContent = "היקף הסיבוב עודכן.";
+      refreshManualDock();
       scheduleSave();
     });
     const selectedName = controlDock.querySelector("#manual-selected-name");
@@ -740,10 +747,11 @@
     const dockStatus = controlDock.querySelector("#manual-dock-status");
     const isolationToggle = controlDock.querySelector("#isolation-toggle");
     const pipeControls = controlDock.querySelector("#pipe-controls");
-    const pipeAngleRange = controlDock.querySelector("#pipe-angle-range");
+    const rotationAngleRange = controlDock.querySelector("#rotation-angle-range");
+    const rotationAngleValue = controlDock.querySelector("#rotation-angle-value");
+    const rotationNote = controlDock.querySelector("#rotation-note");
     const pipeLengthRange = controlDock.querySelector("#pipe-length-range");
     const pipeDiameterRange = controlDock.querySelector("#pipe-diameter-range");
-    const pipeAngleValue = controlDock.querySelector("#pipe-angle-value");
     const pipeLengthValue = controlDock.querySelector("#pipe-length-value");
     const pipeDiameterValue = controlDock.querySelector("#pipe-diameter-value");
     const pipeControlsNote = controlDock.querySelector("#pipe-controls-note");
@@ -947,6 +955,7 @@
       isolationToggle.setAttribute("aria-pressed", String(isolationOn));
       isolationToggle.textContent = isolationOn ? "בטל בידוד" : "מצב בידוד";
       syncTouchOptionButtons();
+      syncRotationControls();
       syncPipeControls();
     }
     // Keep the complete component above the workspace floor after every transform.
@@ -1147,24 +1156,24 @@
       button.addEventListener("click", function () {
         if (!selected) return;
         const direction = button.getAttribute("data-move");
-        // Arrows are screen-relative: right/left follow the camera's right
-        // vector and forward/back follow where the camera is looking, both
-        // projected onto the ground plane. This keeps ▲ forward, ▼ back,
-        // ◀ left and ▶ right on screen at any camera angle.
-        const cameraForward = new THREE.Vector3();
-        sceneApi.camera.getWorldDirection(cameraForward);
-        cameraForward.y = 0;
-        if (cameraForward.lengthSq() < 0.000001) cameraForward.set(0, 0, -1);
-        cameraForward.normalize();
-        const cameraRight = new THREE.Vector3()
-          .crossVectors(cameraForward, new THREE.Vector3(0, 1, 0))
-          .normalize();
-        const delta = new THREE.Vector3();
-        if (direction === "x+") delta.copy(cameraRight);
-        else if (direction === "x-") delta.copy(cameraRight).negate();
-        else if (direction === "z-") delta.copy(cameraForward);
-        else if (direction === "z+") delta.copy(cameraForward).negate();
-        delta.multiplyScalar(manualStep);
+        // Arrows move straight on the grid, never diagonal ("crooked"):
+        // pick, among ±X/±Z, the single world axis whose projected screen
+        // best matches the arrow (right/left/forward/back on screen).
+        const arrowTarget = direction === "x+" ? { x: 1, y: 0 }
+          : direction === "x-" ? { x: -1, y: 0 }
+          : direction === "z-" ? { x: 0, y: 1 } : { x: 0, y: -1 };
+        const originScreen = selected.position.clone().project(sceneApi.camera);
+        let bestAxis = null, bestScore = -Infinity;
+        [new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0),
+         new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, -1)].forEach(function (axis) {
+          const endScreen = selected.position.clone().add(axis).project(sceneApi.camera);
+          const sx = endScreen.x - originScreen.x;
+          const sy = endScreen.y - originScreen.y;
+          const length = Math.hypot(sx, sy) || 1;
+          const score = (sx / length) * arrowTarget.x + (sy / length) * arrowTarget.y;
+          if (score > bestScore) { bestScore = score; bestAxis = axis; }
+        });
+        const delta = bestAxis.multiplyScalar(manualStep);
         const initialTransform = captureComponentTransform(selected);
         moveTransformGroup(getTransformTargets(movementScope), delta);
         const connectionMessage = movementScope === "single"
@@ -1213,12 +1222,69 @@
         applyManualChange("גובה הרכיב עודכן; הבסיס נשאר צמוד לרצפה.");
       });
     });
+    // ---- Rotation / angle choice for ANY selected component ----
+    function normalizeDegrees(degrees) {
+      let value = degrees;
+      while (value > 180) value -= 360;
+      while (value <= -180) value += 360;
+      return value;
+    }
+    function selectedYawDegrees() {
+      if (!selected) return 0;
+      const axis = new THREE.Vector3(1, 0, 0).applyQuaternion(selected.quaternion);
+      if (Math.hypot(axis.x, axis.z) < 0.000001) {
+        return normalizeDegrees(THREE.MathUtils.radToDeg(selected.rotation.y));
+      }
+      return normalizeDegrees(THREE.MathUtils.radToDeg(Math.atan2(-axis.z, axis.x)));
+    }
+    function rotationLocked() {
+      return isPipeSelected() && rotationScope === "single" &&
+        (isComponentConnected(selected) || !!activeAssemblyId);
+    }
+    function syncRotationControls() {
+      if (!rotationAngleRange || !selected) return;
+      const yaw = selectedYawDegrees();
+      rotationAngleRange.value = String(THREE.MathUtils.clamp(Math.round(yaw / 5) * 5, -180, 180));
+      rotationAngleValue.textContent = Math.round(yaw) + "°";
+      const locked = rotationLocked();
+      rotationAngleRange.disabled = locked;
+      controlDock.querySelectorAll("[data-rotate], [data-rotate-preset]").forEach(function (button) {
+        button.disabled = locked;
+      });
+      rotationNote.textContent = locked
+        ? "הצינור מחובר: סיבוב בודד נעול כדי לא לשבור חיבור. בחר היקף סיבוב רחב יותר או נתק קודם."
+        : "";
+    }
+    function applyRotationDelta(deltaDegrees) {
+      if (!selected) return;
+      if (rotationLocked()) { rejectConnectedEdit(); syncRotationControls(); return; }
+      rotateTransformGroup(getTransformTargets(rotationScope),
+        THREE.MathUtils.degToRad(deltaDegrees));
+      applyManualChange((rotationScope === "single"
+        ? "הסיבוב עודכן ל־" : "הקבוצה הסתובבה ל־") +
+        Math.round(selectedYawDegrees()) + "°.");
+    }
+    function applyAbsoluteYaw(targetDegrees) {
+      if (!selected) return;
+      if (rotationLocked()) { rejectConnectedEdit(); syncRotationControls(); return; }
+      const target = THREE.MathUtils.clamp(targetDegrees, -180, 180);
+      const delta = normalizeDegrees(target - selectedYawDegrees());
+      rotateTransformGroup(getTransformTargets(rotationScope),
+        THREE.MathUtils.degToRad(delta));
+      applyManualChange("זווית הסיבוב: " + Math.round(target) + "°.");
+    }
     controlDock.querySelectorAll("[data-rotate]").forEach(function (button) {
       button.addEventListener("click", function () {
-        if (!selected) return;
-        rotateTransformGroup(getTransformTargets(rotationScope), THREE.MathUtils.degToRad(Number(button.dataset.rotate)));
-        applyManualChange(rotationScope === "single" ? "הסיבוב עודכן." : "הקבוצה הסתובבה סביב הרכיב הנבחר.");
+        applyRotationDelta(Number(button.dataset.rotate));
       });
+    });
+    controlDock.querySelectorAll("[data-rotate-preset]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        applyAbsoluteYaw(Number(button.dataset.rotatePreset));
+      });
+    });
+    rotationAngleRange.addEventListener("input", function () {
+      applyAbsoluteYaw(Number(rotationAngleRange.value));
     });
     controlDock.querySelectorAll("[data-step]").forEach(function (button) {
       button.addEventListener("click", function () {
@@ -1268,14 +1334,11 @@
       pipeControls.hidden = !show;
       if (!show) return;
       const connected = isComponentConnected(selected) || !!activeAssemblyId;
-      const yaw = pipeYawDegrees();
-      pipeAngleRange.value = String(Math.round(yaw / 15) * 15);
-      pipeAngleValue.textContent = Math.round(yaw) + "°";
       pipeLengthRange.value = String(THREE.MathUtils.clamp(pipeLengthMeters(), 0.4, 6));
       pipeLengthValue.textContent = pipeLengthMeters().toFixed(2) + " מ׳";
       pipeDiameterRange.value = String(THREE.MathUtils.clamp(pipeDiameterMeters(), 0.1, 0.8));
       pipeDiameterValue.textContent = pipeDiameterMeters().toFixed(2) + " מ׳";
-      [pipeAngleRange, pipeLengthRange, pipeDiameterRange].forEach(function (input) {
+      [pipeLengthRange, pipeDiameterRange].forEach(function (input) {
         input.disabled = connected;
       });
       controlDock.querySelectorAll("[data-pipe-step]").forEach(function (button) {
@@ -1294,14 +1357,7 @@
         syncPipeControls();
         return;
       }
-      if (kind === "angle") {
-        const target = THREE.MathUtils.clamp(value, -180, 180);
-        let delta = target - pipeYawDegrees();
-        while (delta > 180) delta -= 360;
-        while (delta < -180) delta += 360;
-        rotateTransformGroup([selected], THREE.MathUtils.degToRad(delta));
-        applyManualChange("זווית הצינור: " + Math.round(target) + "°.");
-      } else if (kind === "length") {
+      if (kind === "length") {
         selected.scale.x = THREE.MathUtils.clamp(value, 0.4, 6) / 2;
         updateDimensionReadout();
         applyManualChange("אורך הצינור: " + pipeLengthMeters().toFixed(2) + " מ׳.");
@@ -1313,7 +1369,6 @@
         applyManualChange("קוטר הצינור: " + pipeDiameterMeters().toFixed(2) + " מ׳.");
       }
     }
-    pipeAngleRange.addEventListener("input", function () { applyPipeControl("angle", Number(pipeAngleRange.value)); });
     pipeLengthRange.addEventListener("input", function () { applyPipeControl("length", Number(pipeLengthRange.value)); });
     pipeDiameterRange.addEventListener("input", function () { applyPipeControl("diameter", Number(pipeDiameterRange.value)); });
     controlDock.querySelectorAll("[data-pipe-step]").forEach(function (button) {
@@ -1321,8 +1376,7 @@
         if (!isPipeSelected()) return;
         const parts = button.getAttribute("data-pipe-step").split(":");
         const kind = parts[0], step = Number(parts[1]);
-        const current = kind === "angle" ? Math.round(pipeYawDegrees() / 15) * 15
-          : kind === "length" ? pipeLengthMeters() : pipeDiameterMeters();
+        const current = kind === "length" ? pipeLengthMeters() : pipeDiameterMeters();
         applyPipeControl(kind, current + step);
       });
     });
@@ -1535,10 +1589,8 @@
       closeRadialMenu();
       if (!selected) return;
       if (action === "rotate") {
-        openDockToControl(isPipeSelected() && touchOptions.sliders ? pipeAngleRange : controlDock.querySelector("[data-rotate]"));
-        dockStatus.textContent = isPipeSelected() && touchOptions.sliders
-          ? "סיבוב צינור: גרור את מחוון הזווית או השתמש בכפתורי −/+."
-          : "סיבוב: השתמש בכפתורי הסיבוב בלוח השליטה.";
+        openDockToControl(rotationAngleRange);
+        dockStatus.textContent = "סיבוב: גרור את מחוון הזווית, השתמש בכפתורי הצעד או בחר זווית קבועה.";
       } else if (action === "length") {
         openDockToControl(isPipeSelected() && touchOptions.sliders ? pipeLengthRange : scaleRange);
         dockStatus.textContent = isPipeSelected() && touchOptions.sliders
@@ -1693,13 +1745,19 @@
         sceneApi.scene.remove(handle);
         handle.geometry.dispose();
         handle.material.dispose();
-        if (handle.userData.visibleSphere) {
-          sceneApi.scene.remove(handle.userData.visibleSphere);
-          handle.userData.visibleSphere.geometry.dispose();
-          handle.userData.visibleSphere.material.dispose();
+        if (handle.userData.visibleRing) {
+          sceneApi.scene.remove(handle.userData.visibleRing);
+          handle.userData.visibleRing.geometry.dispose();
+          handle.userData.visibleRing.material.dispose();
         }
       });
       pipeEndHandles.length = 0;
+      if (bodyDragProxy) {
+        sceneApi.scene.remove(bodyDragProxy);
+        bodyDragProxy.geometry.dispose();
+        bodyDragProxy.material.dispose();
+        bodyDragProxy = null;
+      }
       if (!gizmo) return;
       sceneApi.scene.remove(gizmo);
       gizmo.traverse(function (node) {
@@ -1749,6 +1807,43 @@
       }
       assemblyBoundsBox.updateMatrixWorld(true);
     }
+    function updateBodyDragProxy() {
+      if (!bodyDragProxy || !selected) return;
+      selected.updateMatrixWorld(true);
+      const inverse = new THREE.Matrix4().copy(selected.matrixWorld).invert();
+      const local = new THREE.Box3();
+      local.makeEmpty();
+      selected.traverse(function (node) {
+        if (!node.isMesh || !node.geometry) return;
+        if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+        const bb = node.geometry.boundingBox;
+        if (!bb) return;
+        [bb.min.x, bb.max.x].forEach(function (x) {
+          [bb.min.y, bb.max.y].forEach(function (y) {
+            [bb.min.z, bb.max.z].forEach(function (z) {
+              local.expandByPoint(new THREE.Vector3(x, y, z)
+                .applyMatrix4(node.matrixWorld).applyMatrix4(inverse));
+            });
+          });
+        });
+      });
+      if (local.isEmpty()) { bodyDragProxy.visible = false; return; }
+      const center = local.getCenter(new THREE.Vector3());
+      const size = local.getSize(new THREE.Vector3());
+      const worldCenter = center.clone().applyMatrix4(selected.matrixWorld);
+      const rect = canvas.getBoundingClientRect();
+      const distance = sceneApi.camera.position.distanceTo(worldCenter);
+      const worldPerPixel = (2 * Math.tan(THREE.MathUtils.degToRad(sceneApi.camera.fov / 2)) * distance) /
+        Math.max(1, rect.height);
+      const pad = 34 * worldPerPixel;
+      bodyDragProxy.position.copy(worldCenter);
+      selected.getWorldQuaternion(bodyDragProxy.quaternion);
+      bodyDragProxy.scale.set(
+        Math.abs(size.x * selected.scale.x) + 2 * pad,
+        Math.abs(size.y * selected.scale.y) + 2 * pad,
+        Math.abs(size.z * selected.scale.z) + 2 * pad);
+      bodyDragProxy.visible = manualMode === "move";
+    }
     function updateGizmo() {
       if (!gizmo || !selected) return;
       const data = getActiveTransformBounds();
@@ -1767,6 +1862,7 @@
         Math.max(screenScale, Math.min(reach / 1.48, screenScale * 1.7)) *
           (isolationOn ? 1.25 : 1), 0.5, 3.5));
       updatePipeEndHandles();
+      updateBodyDragProxy();
       if (selectionBox) selectionBox.visible = !activeAssemblyId;
       updateAssemblyBoundsBox();
     }
@@ -1775,18 +1871,29 @@
       const rect = canvas.getBoundingClientRect();
       pipeEndHandles.forEach(function (handle) {
         handle.visible = touchOptions.pipeEnd;
-        if (handle.userData.visibleSphere) handle.userData.visibleSphere.visible = touchOptions.pipeEnd;
+        if (handle.userData.visibleRing) handle.userData.visibleRing.visible = touchOptions.pipeEnd;
         const world = pipePortWorld(selected, handle.userData.endIndex);
         if (!world) return;
         handle.position.copy(world);
-        // ~30px touch radius, ~15px visible sphere, at any camera distance.
+        // ~30px touch radius at any camera distance; visible part is a hollow ring.
         const distance = sceneApi.camera.position.distanceTo(world);
         const worldPerPixel = (2 * Math.tan(THREE.MathUtils.degToRad(sceneApi.camera.fov / 2)) * distance) /
           Math.max(1, rect.height);
         handle.scale.setScalar(Math.max(0.05, 30 * worldPerPixel));
-        if (handle.userData.visibleSphere) {
-          handle.userData.visibleSphere.position.copy(world);
-          handle.userData.visibleSphere.scale.setScalar(Math.max(0.03, 15 * worldPerPixel));
+        if (handle.userData.visibleRing) {
+          // Hollow ring around the flange: the bore and the connection stay
+          // visible through its open center. Radius hugs the flange, with a
+          // minimum on-screen size; green and fainter when this end is
+          // already connected, yellow when free. No animation.
+          const ring = handle.userData.visibleRing;
+          ring.position.copy(world);
+          const axis = new THREE.Vector3(1, 0, 0).applyQuaternion(selected.quaternion).normalize();
+          ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis);
+          const flangeRadius = 0.2 * ((selected.scale.y + selected.scale.z) / 2);
+          ring.scale.setScalar(Math.max(flangeRadius * 1.18, 18 * worldPerPixel));
+          const connected = isPortConnected(selected, handle.userData.endIndex);
+          ring.material.color.setHex(connected ? 0x51cf66 : 0xffd166);
+          ring.material.opacity = connected ? 0.45 : 0.85;
         }
       });
     }
@@ -1866,7 +1973,15 @@
         gizmoHandles.push(rotateProxy);
       });
       sceneApi.scene.add(gizmo);
-      // Large touch spheres on both pipe ends (idea 3).
+      bodyDragProxy = new THREE.Mesh(
+        new THREE.BoxGeometry(1, 1, 1),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, depthTest: false })
+      );
+      bodyDragProxy.renderOrder = 18;
+      bodyDragProxy.userData = { bodyDragProxy: true };
+      sceneApi.scene.add(bodyDragProxy);
+      // Large invisible touch spheres on both pipe ends (idea 3), each shown
+      // as a hollow ring so the flange and connection remain visible.
       if (selected.userData.componentType === "pipe" && touchOptions.pipeEnd) {
         [0, 1].forEach(function (endIndex) {
           const hit = new THREE.Mesh(
@@ -1875,14 +1990,14 @@
           );
           hit.renderOrder = 24;
           hit.userData = { pipeEndHandle: true, endIndex: endIndex };
-          const visibleSphere = new THREE.Mesh(
-            new THREE.SphereGeometry(1, 18, 14),
-            new THREE.MeshBasicMaterial({ color: 0xffd166, depthTest: false, transparent: true, opacity: 0.92 })
+          const visibleRing = new THREE.Mesh(
+            new THREE.TorusGeometry(1, 0.09, 10, 40),
+            new THREE.MeshBasicMaterial({ color: 0xffd166, depthTest: false, transparent: true, opacity: 0.85 })
           );
-          visibleSphere.renderOrder = 23;
-          hit.userData.visibleSphere = visibleSphere;
+          visibleRing.renderOrder = 23;
+          hit.userData.visibleRing = visibleRing;
           sceneApi.scene.add(hit);
-          sceneApi.scene.add(visibleSphere);
+          sceneApi.scene.add(visibleRing);
           pipeEndHandles.push(hit);
         });
       }
@@ -2009,13 +2124,20 @@
           return;
         }
       }
+      let bodyDragHit = false;
+      if (selected && manualMode === "move") {
+        const bodyTargets = [];
+        selected.traverse(function (node) { if (node.isMesh) bodyTargets.push(node); });
+        bodyDragHit = !!((bodyDragProxy && bodyDragProxy.visible &&
+            ray.intersectObject(bodyDragProxy, false)[0]) ||
+          ray.intersectObjects(bodyTargets, false)[0]);
+      }
       if (selected && gizmo) {
         const handleHits = ray.intersectObjects(gizmoHandles, false).filter(function (item) {
           return activeAxes.has(item.object.userData.axis);
         });
-        // Exact visible handles beat invisible fat proxies.
         const handleHit = handleHits.find(function (item) { return !item.object.userData.proxy; }) ||
-          handleHits[0];
+          (bodyDragHit ? null : handleHits[0]);
         if (handleHit) {
           const data = handleHit.object.userData;
           const axisVector = new THREE.Vector3(data.axis === "x" ? 1 : 0, data.axis === "y" ? 1 : 0, data.axis === "z" ? -1 : 0);
@@ -2057,11 +2179,8 @@
         }
       }
       // Dragging the selected component body moves it freely across the X/Z work plane.
-      if (!dragState && selected && manualMode === "move") {
-        const targets = [];
-        selected.traverse(function (node) { if (node.isMesh) targets.push(node); });
-        const bodyHit = ray.intersectObjects(targets, false)[0];
-        if (bodyHit) {
+      if (!dragState && selected && manualMode === "move" && bodyDragHit) {
+        {
           const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -selected.position.y);
           const point = new THREE.Vector3();
           if (ray.ray.intersectPlane(plane, point)) {

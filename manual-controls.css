@@ -506,3 +506,14 @@
 .touch-options-grid button[aria-pressed="true"] { border-color:#249cff; background:#174d7d; }
 .touch-options-grid button[aria-pressed="true"] .touch-option-state { background:#0d3a1e; color:#9fe8b4; }
 #isolation-toggle[hidden] { display:none !important; }
+
+/* Axis-straight arrows, easy body drag, rotation/angle choice.
+   No animation: respects Reduce Motion by construction. */
+#body-drag-hint { display:block; margin-top:6px; color:#aebed0; font-size:11px; text-align:center; }
+#rotation-controls .rotation-step-row button,
+#rotation-controls .rotation-preset-row button { min-height:44px !important; font-size:14px !important; font-weight:700; touch-action:manipulation; }
+#rotation-controls .rotation-angle-row { grid-template-columns:38px 44px 1fr 44px 62px; margin-top:7px; }
+#rotation-controls .rotation-angle-row button { min-height:44px; }
+#rotation-controls button:disabled, #rotation-controls input:disabled { opacity:.45; }
+#rotation-note { display:block; color:#f0c9a8; font-size:11px; line-height:1.45; }
+#rotation-note:empty { display:none; }
