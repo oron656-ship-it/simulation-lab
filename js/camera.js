@@ -125,9 +125,7 @@
       if (!targetElement || !workspace.contains(targetElement)) return false;
       // Do not hijack touches that begin on actual controls or draggable overlays.
       if (targetElement.closest(
-        "button, input, select, textarea, a, [role='button'], " +
-        "#camera-joystick-controls, #component-library, #manual-controls, " +
-        "[data-no-camera-gesture]"
+        "button, input, select, textarea, a, [role='button'], #camera-joystick-controls, #component-library, #manual-controls, #manual-control-dock, #object-properties, #component-manager, #assembly-manager, #selected-component-connections, [role='dialog'], [role='menu'], [aria-modal='true'], [data-no-camera-gesture]"
       )) return false;
       return true;
     }
@@ -159,9 +157,7 @@
       const touchTarget = touch && touch.target instanceof Element ? touch.target : null;
       if (!touchTarget || !workspace.contains(touchTarget)) return false;
       return !touchTarget.closest(
-        "button, input, select, textarea, a, [role='button'], " +
-        "#camera-joystick-controls, #component-library, #manual-controls, " +
-        "#manual-control-dock, #object-properties, [data-no-camera-gesture]"
+        "button, input, select, textarea, a, [role='button'], #camera-joystick-controls, #component-library, #manual-controls, #manual-control-dock, #object-properties, #component-manager, #assembly-manager, #selected-component-connections, [role='dialog'], [role='menu'], [aria-modal='true'], [data-no-camera-gesture]"
       );
     }
 
