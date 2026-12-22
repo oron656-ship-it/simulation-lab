@@ -209,16 +209,7 @@
       '<label>מיקום X <input data-position="x" type="number" step="0.1"></label>' +
       '<label>מיקום Y <input data-position="y" type="number" step="0.1"></label>' +
       '<label>מיקום Z <input data-position="z" type="number" step="0.1"></label>' +
-      '<label>סיבוב Y° <input data-rotation="y" type="number" step="5"></label>' +
-      '</div><strong class="properties-section-title">עריכה ידנית בתלת־ממד</strong>' +
-      '<div class="manual-transform-modes">' +
-      '<button type="button" data-manual-mode="move" aria-pressed="true">↔ הזזה ידנית</button>' +
-      '<button type="button" data-manual-mode="scale" aria-pressed="false">⤢ שינוי גודל ידני</button>' +
-      '</div><div class="manual-axis-picker" aria-label="בחירת ציר">' +
-      '<button type="button" data-manual-axis="x" aria-pressed="true">X</button>' +
-      '<button type="button" data-manual-axis="y" aria-pressed="true">Y</button>' +
-      '<button type="button" data-manual-axis="z" aria-pressed="true">Z</button>' +
-      '</div><p id="manual-transform-status">גרור את הידית הצבעונית המתאימה על הרכיב.</p>' +
+      '</div>' +
       '<strong class="properties-section-title">מידות הרכיב</strong><div id="component-dimensions" class="transform-grid"></div>' +
       '<p id="object-properties-hint">בחר רכיב בסצנה כדי לערוך את מיקומו ואת מידותיו.</p>' +
       '';
@@ -245,38 +236,11 @@
     const jointList = assemblyPanel.querySelector("#joint-list");
     const checkedAssemblyComponents = new Set();
     let activeAssemblyId = null;
-    properties.querySelectorAll("[data-manual-mode]").forEach(function (button) {
-      button.addEventListener("click", function () {
-        manualMode = button.getAttribute("data-manual-mode");
-        properties.querySelectorAll("[data-manual-mode]").forEach(function (item) {
-          item.setAttribute("aria-pressed", String(item === button));
-        });
-        manualStatus.textContent = manualMode === "move" ?
-          "מצב הזזה: גרור את גוף הרכיב להזזה, או כדור צבעוני לאורך הציר הרצוי." :
-          "מצב שינוי גודל: גרור קובייה צבעונית בקצה הציר.";
-        updateBodyDragProxy();
-        scheduleSave();
-      });
-    });
-    properties.querySelectorAll("[data-manual-axis]").forEach(function (button) {
-      button.addEventListener("click", function () {
-        const axis = button.getAttribute("data-manual-axis");
-        if (activeAxes.has(axis)) activeAxes.delete(axis);
-        else activeAxes.add(axis);
-        button.setAttribute("aria-pressed", String(activeAxes.has(axis)));
-        manualStatus.textContent = activeAxes.size ?
-          "צירים פעילים: " + Array.from(activeAxes).map(function (a) { return a.toUpperCase(); }).join(", ") :
-          "לא נבחר ציר. בחר לפחות ציר אחד.";
-        scheduleSave();
-      });
-    });
-
     let count = 0;
     let selected = null;
     let selectionBox = null;
     let pointerStart = null;
     let dragState = null;
-    let manualMode = "move";
     function getTransformSpace() {
       return selected && selected.userData.transformSpace === "global" ? "global" : "local";
     }
@@ -369,12 +333,10 @@
         connections: window.SimulationConnectors ? window.SimulationConnectors.getConnections() : [],
         view: typeof sceneApi.getViewState === "function" ? sceneApi.getViewState() : null,
         editor: {
-          manualMode: manualMode,
           snapEnabled: true, // Legacy fallback for projects saved before per-component snapping.
           manualStep: manualStep,
           movementScope: movementScope,
           rotationScope: rotationScope,
-          activeAxes: Array.from(activeAxes)
         }
       };
     }
@@ -567,12 +529,6 @@
           sceneApi.setViewState(data.view);
         }
         if (data && data.editor) {
-          if (data.editor.manualMode === "move" || data.editor.manualMode === "scale") {
-            manualMode = data.editor.manualMode;
-            properties.querySelectorAll("[data-manual-mode]").forEach(function (button) {
-              button.setAttribute("aria-pressed", String(button.getAttribute("data-manual-mode") === manualMode));
-            });
-          }
           if (["single", "direct", "all"].includes(data.editor.movementScope)) {
             movementScope = data.editor.movementScope;
             movementScopeSelect.value = movementScope;
@@ -585,15 +541,6 @@
             manualStep = Math.min(1, Math.max(0.01, data.editor.manualStep));
             controlDock.querySelectorAll("[data-step]").forEach(function (button) {
               button.setAttribute("aria-pressed", String(Number(button.dataset.step) === manualStep));
-            });
-          }
-          if (Array.isArray(data.editor.activeAxes)) {
-            activeAxes.clear();
-            data.editor.activeAxes.forEach(function (axis) {
-              if (axis === "x" || axis === "y" || axis === "z") activeAxes.add(axis);
-            });
-            properties.querySelectorAll("[data-manual-axis]").forEach(function (button) {
-              button.setAttribute("aria-pressed", String(activeAxes.has(button.getAttribute("data-manual-axis"))));
             });
           }
         }
@@ -627,8 +574,6 @@
     // Magnet radius: releasing within this distance of a free port pulls
     // the component into exact face-to-face alignment automatically.
     const SNAP_DISTANCE = 1.1;
-    const activeAxes = new Set(["x", "y", "z"]);
-    const manualStatus = properties.querySelector("#manual-transform-status");
     let gizmo = null;
     let assemblyBoundsBox = null;
     const gizmoHandles = [];
@@ -667,24 +612,21 @@
     controlDock.dir = "rtl";
     controlDock.hidden = true;
     controlDock.setAttribute("aria-label", "לוח שליטה ידנית");
+    controlDock.setAttribute("data-no-camera-gesture", "");
     controlDock.innerHTML =
       '<div class="manual-dock-header">' +
-        '<button type="button" id="manual-dock-toggle" aria-expanded="false" aria-controls="manual-dock-content" aria-label="פתח או צמצם את לוח השליטה">' +
-          '<span class="manual-dock-grip" aria-hidden="true"></span>' +
-          '<span class="manual-dock-heading"><strong>שליטה ידנית</strong><span id="manual-selected-name">רכיב נבחר</span></span>' +
-          '<span class="manual-dock-chevron" aria-hidden="true">⌃</span>' +
-        '</button>' +
-        '<button type="button" class="manual-dock-quick" data-dock-quick="move">הזזה</button>' +
-        '<button type="button" class="manual-dock-quick" data-dock-quick="rotate">סיבוב</button>' +
-      '</div>' +
-      '<div id="manual-dock-content">' +
+        '<span class="manual-dock-heading"><strong>שליטה ידנית</strong><span id="manual-selected-name">רכיב נבחר</span></span>' +
         '<div class="manual-dock-tabs" role="tablist" aria-label="מדורי שליטה">' +
-          '<button type="button" role="tab" data-dock-tab="move" aria-selected="true">הזזה</button>' +
+          '<button type="button" role="tab" data-dock-tab="move" aria-selected="false">הזזה</button>' +
           '<button type="button" role="tab" data-dock-tab="rotate" aria-selected="false">סיבוב</button>' +
           '<button type="button" role="tab" data-dock-tab="size" aria-selected="false">גודל</button>' +
           '<button type="button" role="tab" data-dock-tab="connections" aria-selected="false">חיבורים</button>' +
           '<button type="button" role="tab" data-dock-tab="options" aria-selected="false">אפשרויות</button>' +
         '</div>' +
+        '<button type="button" id="manual-dock-toggle" aria-expanded="false" aria-controls="manual-dock-content" aria-label="פתח או סגור את שורת הפעולה"><span class="manual-dock-chevron" aria-hidden="true">⌃</span></button>' +
+        '<button type="button" id="manual-dock-close" aria-label="סגור תפריט">✕</button>' +
+      '</div>' +
+      '<div id="manual-dock-content">' +
         '<div class="manual-dock-panels">' +
           '<section class="manual-dock-panel" data-dock-panel="move" role="tabpanel">' +
             '<div class="manual-dpad">' +
@@ -739,66 +681,95 @@
         '</div>' +
         '<p id="manual-dock-status" role="status">בחר רכיב כדי להתחיל לערוך.</p>' +
       '</div>';
-    // Bottom-sheet state: collapsed slim bar by default; open/tab remembered
-    // for this session only, so a fresh visit starts unobstructed.
+    // Concept A: fixed slim bottom bar + exactly one compact action row
+    // above it. The bar never follows the component or the camera, scene
+    // interaction never opens/closes it, and menu touches never reach the
+    // canvas (no camera move, no component drag from the menu).
     const manualDockToggle = controlDock.querySelector("#manual-dock-toggle");
+    const manualDockClose = controlDock.querySelector("#manual-dock-close");
     const dockTabButtons = Array.from(controlDock.querySelectorAll("[data-dock-tab]"));
     const dockPanels = Array.from(controlDock.querySelectorAll("[data-dock-panel]"));
     let dockTab = "move";
+    let dockOpen = false;
+    // X hides the whole bar; a tiny fixed "תפריט" pill (or selecting a
+    // component again) brings it back. Deselecting hides both.
+    let dockHiddenByUser = false;
+    const dockReopenPill = document.createElement("button");
+    dockReopenPill.type = "button";
+    dockReopenPill.id = "manual-dock-reopen";
+    dockReopenPill.dir = "rtl";
+    dockReopenPill.hidden = true;
+    dockReopenPill.textContent = "תפריט";
+    dockReopenPill.setAttribute("aria-label", "פתח תפריט");
+    dockReopenPill.setAttribute("data-no-camera-gesture", "");
+    function renderDockVisibility() {
+      controlDock.hidden = !selected || dockHiddenByUser;
+      dockReopenPill.hidden = !selected || !dockHiddenByUser;
+    }
     function saveDockState() {
       try {
         window.sessionStorage.setItem("simulation-lab-dock", JSON.stringify({
-          open: !controlDock.classList.contains("is-collapsed"), tab: dockTab
+          open: dockOpen, tab: dockTab
         }));
       } catch (error) { /* session storage unavailable */ }
     }
-    function setDockOpen(open) {
-      controlDock.classList.toggle("is-collapsed", !open);
-      manualDockToggle.setAttribute("aria-expanded", String(open));
-      saveDockState();
+    function renderDock() {
+      controlDock.classList.toggle("is-collapsed", !dockOpen);
+      manualDockToggle.setAttribute("aria-expanded", String(dockOpen));
+      dockTabButtons.forEach(function (button) {
+        button.setAttribute("aria-selected",
+          String(dockOpen && button.getAttribute("data-dock-tab") === dockTab));
+      });
+      dockPanels.forEach(function (panel) {
+        panel.hidden = panel.getAttribute("data-dock-panel") !== dockTab;
+      });
     }
+    function setDockOpen(open) { dockOpen = !!open; renderDock(); saveDockState(); }
     function setDockTab(tab, open) {
       if (!dockPanels.some(function (panel) { return panel.getAttribute("data-dock-panel") === tab; })) tab = "move";
       dockTab = tab;
-      dockTabButtons.forEach(function (button) {
-        button.setAttribute("aria-selected", String(button.getAttribute("data-dock-tab") === tab));
-      });
-      dockPanels.forEach(function (panel) {
-        panel.hidden = panel.getAttribute("data-dock-panel") !== tab;
-      });
-      if (open) setDockOpen(true); else saveDockState();
+      if (typeof open === "boolean") dockOpen = open;
+      renderDock(); saveDockState();
     }
-    controlDock.classList.add("is-collapsed");
+    renderDock();
     try {
       const savedDock = JSON.parse(window.sessionStorage.getItem("simulation-lab-dock") || "null");
       if (savedDock && typeof savedDock === "object") {
-        setDockTab(savedDock.tab || "move", false);
-        if (savedDock.open) setDockOpen(true);
+        setDockTab(savedDock.tab || "move", !!savedDock.open);
       }
-    } catch (error) { /* keep collapsed default */ }
-    let dockSwipeHandledAt = 0;
-    manualDockToggle.addEventListener("click", function () {
-      if (Date.now() - dockSwipeHandledAt < 350) return; // swipe already handled it
-      setDockOpen(controlDock.classList.contains("is-collapsed"));
+    } catch (error) { /* keep slim-bar default */ }
+    manualDockToggle.addEventListener("click", function () { setDockOpen(!dockOpen); });
+    manualDockClose.addEventListener("click", function () {
+      dockHiddenByUser = true;
+      setDockOpen(false);
+      renderDockVisibility();
+    });
+    dockReopenPill.addEventListener("click", function () {
+      dockHiddenByUser = false;
+      renderDockVisibility();
     });
     dockTabButtons.forEach(function (button) {
-      button.addEventListener("click", function () { setDockTab(button.getAttribute("data-dock-tab"), true); });
+      button.addEventListener("click", function () {
+        const tab = button.getAttribute("data-dock-tab");
+        // Tapping the active tab closes the row; any other tab opens its row.
+        if (dockOpen && dockTab === tab) setDockOpen(false);
+        else setDockTab(tab, true);
+      });
     });
-    controlDock.querySelectorAll("[data-dock-quick]").forEach(function (button) {
-      button.addEventListener("click", function () { setDockTab(button.getAttribute("data-dock-quick"), true); });
-    });
-    // Swipe up on the header opens, swipe down collapses.
-    let dockSwipeStartY = null;
-    const dockHeader = controlDock.querySelector(".manual-dock-header");
-    dockHeader.addEventListener("pointerdown", function (event) { dockSwipeStartY = event.clientY; });
-    dockHeader.addEventListener("pointerup", function (event) {
-      if (dockSwipeStartY === null) return;
-      const delta = event.clientY - dockSwipeStartY;
-      dockSwipeStartY = null;
-      if (delta > 32) { dockSwipeHandledAt = Date.now(); setDockOpen(false); }
-      else if (delta < -32) { dockSwipeHandledAt = Date.now(); setDockOpen(true); }
+    // Touch isolation: menu gestures stop here and never reach the canvas,
+    // camera or component-drag handlers. Buttons/sliders/selects still work
+    // because only propagation beyond the dock is stopped.
+    ["pointerdown", "pointermove", "pointerup", "pointercancel",
+     "touchstart", "touchmove", "touchend", "touchcancel",
+     "mousedown", "mousemove", "mouseup", "wheel", "click", "dblclick",
+     "contextmenu"].forEach(function (type) {
+      controlDock.addEventListener(type, function (event) { event.stopPropagation(); },
+        type === "wheel" || type.indexOf("touch") === 0 ? { passive: true } : false);
+      dockReopenPill.addEventListener(type, function (event) { event.stopPropagation(); },
+        type === "wheel" || type.indexOf("touch") === 0 ? { passive: true } : false);
     });
     workspace.appendChild(controlDock);
+    workspace.appendChild(dockReopenPill);
     const connectionManager = document.createElement("section");
     connectionManager.id = "selected-component-connections";
     connectionManager.dir = "rtl";
@@ -1026,8 +997,8 @@
     }
 
     function refreshManualDock() {
-      if (!selected) { controlDock.hidden = true; return; }
-      controlDock.hidden = false;
+      renderDockVisibility();
+      if (!selected) return;
       selectedName.textContent = selected.userData.displayName || "רכיב";
       refreshConnectionManager();
       reconnectOptions.innerHTML = "";
@@ -1250,8 +1221,7 @@
     }
 
     function rejectConnectedEdit() {
-      manualStatus.textContent = "שינוי גודל של רכיב מחובר בנפרד אינו זמין כרגע.";
-      dockStatus.textContent = manualStatus.textContent;
+      dockStatus.textContent = "שינוי גודל של רכיב מחובר בנפרד אינו זמין כרגע.";
       return false;
     }
 
@@ -1816,19 +1786,7 @@
       setIsolation(!isolationOn);
     });
 
-    // ---- Fault 2 (idea 4): long-press radial menu ----
-    function openDockToControl(input, tab) {
-      controlDock.hidden = false;
-      if (!tab && input) {
-        const panel = input.closest ? input.closest("[data-dock-panel]") : null;
-        tab = panel ? panel.getAttribute("data-dock-panel") : "move";
-      }
-      setDockTab(tab || "move", true);
-      if (input) {
-        input.scrollIntoView({ block: "nearest" });
-        try { input.focus({ preventScroll: true }); } catch (error) { input.focus(); }
-      }
-    }
+    // ---- Long-press radial menu: only actions not duplicated in dock tabs ----
     function duplicateSelectedComponent() {
       if (!selected || !storageReady) return;
       const source = selected;
@@ -1858,21 +1816,11 @@
     function radialAction(action) {
       closeRadialMenu();
       if (!selected) return;
-      if (action === "rotate") {
-        openDockToControl(rotationAngleRange, "rotate");
-        dockStatus.textContent = "סיבוב: גרור את מחוון הזווית, השתמש בכפתורי הצעד או בחר זווית קבועה.";
-      } else if (action === "length") {
-        openDockToControl(isPipeSelected() && touchOptions.sliders ? pipeLengthRange : scaleRange, "size");
-        dockStatus.textContent = isPipeSelected() && touchOptions.sliders
-          ? "הארכת צינור: מחוון האורך, או גרירת קצה הצינור עצמו."
-          : "שינוי גודל: השתמש במחוון הגודל בלוח השליטה.";
-      } else if (action === "diameter") {
-        openDockToControl(isPipeSelected() && touchOptions.sliders ? pipeDiameterRange : scaleRange, "size");
-        dockStatus.textContent = isPipeSelected() && touchOptions.sliders
-          ? "קוטר צינור: גרור את מחוון הקוטר."
-          : "שינוי גודל: השתמש במחוון הגודל בלוח השליטה.";
-      } else if (action === "duplicate") {
+      if (action === "duplicate") {
         duplicateSelectedComponent();
+      } else if (action === "isolation") {
+        if (touchOptions.isolation) setIsolation(!isolationOn);
+        else dockStatus.textContent = "מצב בידוד כבוי באפשרויות המגע.";
       } else if (action === "delete") {
         deleteSelectedComponent();
       }
@@ -1883,8 +1831,8 @@
       radialMenu.dir = "rtl";
       radialMenu.hidden = true;
       radialMenu.setAttribute("aria-label", "תפריט פעולות מהיר");
-      [["rotate", "סובב"], ["length", "הארך"], ["diameter", "קוטר"],
-       ["duplicate", "שכפל"], ["delete", "מחק"]].forEach(function (item) {
+      [["duplicate", "שכפל"], ["isolation", "בידוד"],
+       ["delete", "מחק"]].forEach(function (item) {
         const button = document.createElement("button");
         button.type = "button";
         button.textContent = item[1];
@@ -1909,8 +1857,8 @@
     function openRadialMenu(clientX, clientY) {
       if (!selected || !radialMenu || !touchOptions.radial) return;
       const rect = workspace.getBoundingClientRect();
-      const x = THREE.MathUtils.clamp(clientX - rect.left, 105, Math.max(105, rect.width - 105));
-      const y = THREE.MathUtils.clamp(clientY - rect.top, 105, Math.max(105, rect.height - 105));
+      const x = THREE.MathUtils.clamp(clientX - rect.left, 88, Math.max(88, rect.width - 88));
+      const y = THREE.MathUtils.clamp(clientY - rect.top, 88, Math.max(88, rect.height - 88));
       radialMenu.style.left = x + "px";
       radialMenu.style.top = y + "px";
       radialMenu.hidden = false;
@@ -2153,7 +2101,7 @@
         Math.abs(size.x * selected.scale.x) + 2 * pad,
         Math.abs(size.y * selected.scale.y) + 2 * pad,
         Math.abs(size.z * selected.scale.z) + 2 * pad);
-      bodyDragProxy.visible = manualMode === "move";
+      bodyDragProxy.visible = true;
     }
     function updateGizmo() {
       // No RGB axis gizmo: movement is body drag + D-pad, rotation and
@@ -2369,12 +2317,10 @@
           const anchorIndex = endIndex === 1 ? 0 : 1;
           if (isPortConnected(selected, endIndex) && isPortConnected(selected, anchorIndex)) {
             dockStatus.textContent = "שני קצות הצינור מחוברים. נתק קצה אחד לפני גרירת קצה.";
-            manualStatus.textContent = dockStatus.textContent;
             return;
           }
           if (isPortConnected(selected, endIndex)) {
             dockStatus.textContent = "הקצה הזה מחובר. גרור את הקצה הפנוי, או נתק את החיבור קודם.";
-            manualStatus.textContent = dockStatus.textContent;
             return;
           }
           const anchorWorld = pipePortWorld(selected, anchorIndex);
@@ -2403,7 +2349,7 @@
       // screen position works even with the tank in front of it. Only
       // rays that actually intersect the proxy/handles are claimed.
       let bodyDragHit = false;
-      if (selected && manualMode === "move") {
+      if (selected) {
         const bodyTargets = [];
         selected.traverse(function (node) { if (node.isMesh) bodyTargets.push(node); });
         bodyDragHit = !!((bodyDragProxy && bodyDragProxy.visible &&
@@ -2411,7 +2357,7 @@
           ray.intersectObjects(bodyTargets, false)[0]);
       }
       // Dragging the selected component body moves it freely across the X/Z work plane.
-      if (!dragState && selected && manualMode === "move" && bodyDragHit) {
+      if (!dragState && selected && bodyDragHit) {
         {
           const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -selected.position.y);
           const point = new THREE.Vector3();
@@ -2502,7 +2448,6 @@
           : "ההזזה הסתיימה. הקשרים הקיימים נשמרו.");
       if (completedMode !== "pipeEnd") enforceFloorClearance(selected);
       window.__simulationComponentDragging = false;
-      manualStatus.textContent = snapMessage;
       dockStatus.textContent = snapMessage;
       updateProperties();
       refreshManualDock();
@@ -2529,7 +2474,6 @@
       properties.querySelector('[data-position="x"]').value = selected.position.x.toFixed(2);
       properties.querySelector('[data-position="y"]').value = selected.position.y.toFixed(2);
       properties.querySelector('[data-position="z"]').value = selected.position.z.toFixed(2);
-      properties.querySelector('[data-rotation="y"]').value = THREE.MathUtils.radToDeg(selected.rotation.y).toFixed(0);
       updateDimensionReadout();
       const dims = selected.userData.dimensions || {};
       const dimensionBox = properties.querySelector("#component-dimensions");
@@ -2548,7 +2492,7 @@
       });
       const detail = Object.keys(dims).filter(function (key) { return key !== "unit"; })
         .map(function (key) { return key + ": " + dims[key] + " " + (dims.unit || ""); }).join(" · ");
-      hint.textContent = detail ? "ניתן לערוך מידות כאן או לגרור את ידיות הרכיב." : "ניתן לשנות מיקום וסיבוב.";
+      hint.textContent = detail ? "ניתן לערוך מידות כאן." : "ניתן לשנות מיקום.";
     }
     function disposeComponent(object) {
       object.traverse(function (node) {
@@ -2931,6 +2875,9 @@
       }
       disposeGizmo();
       closeRadialMenu();
+      // A new selection brings the bar back after a full X close;
+      // deselecting resets the flag (both bar and pill stay hidden).
+      if (!object || object !== selected) dockHiddenByUser = false;
       selected = object || null;
       if (!selected) {
         if (isolationOn) setIsolation(false);
@@ -2951,7 +2898,7 @@
       updateProperties();
       refreshManualDock();
       if (isComponentConnected(selected)) {
-        manualStatus.textContent = "הרכיב מחובר למכלול; עריכה נפרדת נעולה כדי למנוע ניתוק.";
+        dockStatus.textContent = "הרכיב מחובר למכלול; עריכה נפרדת נעולה כדי למנוע ניתוק.";
       }
       showProperties(true);
       showLibrary(false);
@@ -3044,16 +2991,6 @@
         scheduleSave();
       });
     });
-    properties.querySelector('[data-rotation="y"]').addEventListener("change", function (event) {
-      if (!selected) return;
-      const value = Number(event.target.value);
-      if (!Number.isFinite(value)) return updateProperties();
-      const targetRadians = THREE.MathUtils.degToRad(value % 360);
-      rotateTransformGroup(getTransformTargets(rotationScope), targetRadians - selected.rotation.y);
-      if (selectionBox) selectionBox.update();
-      updateGizmo();
-      scheduleSave();
-    });    
     properties.addEventListener("change", function (event) {
       const input = event.target.closest("[data-dimension]");
       if (!input || !selected) return;

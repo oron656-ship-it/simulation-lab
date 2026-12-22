@@ -659,3 +659,176 @@
   border: 1px solid #d45b63 !important; background: #7b252d !important;
 }
 #manual-control-dock #touch-options { margin-top: 12px; }
+
+/* ==== v32: compact dock that does not hide the scene =====================
+   Narrower, much shorter, semi-transparent with blur; auto-collapses to the
+   slim bar on scene touch (JS). Rotation/scale/angle live only in dock tabs;
+   the radial menu keeps duplicate/isolation/delete only. */
+#workspace #manual-control-dock {
+  max-width: 560px !important;
+  max-height: 40dvh !important;
+  background: rgba(10, 20, 32, .82) !important;
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  border-radius: 14px !important;
+}
+@media (orientation: landscape) {
+  #workspace #manual-control-dock { max-height: 30dvh !important; }
+}
+#manual-control-dock .manual-dock-header { padding: 4px 8px; gap: 6px; }
+#manual-control-dock #manual-dock-toggle { min-height: 44px !important; padding: 4px 8px !important; }
+#manual-control-dock .manual-dock-quick { min-width: 64px; min-height: 44px !important; font-size: 14px !important; }
+#manual-control-dock .manual-dock-heading strong { font-size: 14px; }
+#manual-control-dock .manual-dock-tabs { padding: 4px 8px 0; gap: 4px; }
+#manual-control-dock .manual-dock-tabs button { min-height: 44px !important; font-size: 13px !important; }
+#manual-control-dock .manual-dock-panels { padding: 6px 8px; }
+#manual-control-dock #manual-dock-status { padding: 4px 10px 6px; font-size: 11px; }
+#manual-control-dock .manual-control-group { margin-bottom: 5px; }
+#manual-control-dock .manual-control-group > strong,
+#manual-control-dock .manual-scale > strong { margin-bottom: 4px; font-size: 12px; }
+#manual-control-dock .manual-scope-label { margin-top: 5px; font-size: 12px; }
+#manual-control-dock .manual-dpad {
+  grid-template-columns: repeat(3, minmax(44px, 60px)) !important;
+  grid-template-rows: repeat(3, 44px) !important; gap: 4px !important;
+}
+#manual-control-dock .manual-button-row button { min-height: 44px !important; }
+#manual-control-dock .manual-options-actions button { min-height: 46px !important; }
+#manual-control-dock .manual-delete-button { min-height: 46px !important; }
+/* Two-column tab content where sensible (only when panel is shown). */
+#manual-control-dock [data-dock-panel="move"]:not([hidden]) {
+  display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: start;
+}
+#manual-control-dock [data-dock-panel="move"] #body-drag-hint { grid-column: 1; margin-top: 2px; }
+#manual-control-dock [data-dock-panel="move"] .manual-control-group { grid-column: 2; grid-row: 1; }
+#manual-control-dock [data-dock-panel="move"] .manual-scope-label { grid-column: 2; margin-top: 0; }
+#manual-control-dock [data-dock-panel="rotate"]:not([hidden]) {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; align-items: start;
+}
+#manual-control-dock [data-dock-panel="rotate"] #rotation-controls { grid-column: 1 / -1; }
+#manual-control-dock [data-dock-panel="size"]:not([hidden]) {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; align-items: start;
+}
+#manual-control-dock [data-dock-panel="size"] #pipe-controls { grid-column: 1 / -1; margin-bottom: 4px; }
+@media (max-width: 520px) {
+  #manual-control-dock [data-dock-panel="rotate"]:not([hidden]),
+  #manual-control-dock [data-dock-panel="size"]:not([hidden]) { grid-template-columns: 1fr; }
+  #manual-control-dock [data-dock-panel="move"]:not([hidden]) { grid-template-columns: auto 1fr; gap: 4px 8px; }
+}
+/* Radial menu: three non-duplicate actions only. */
+#radial-menu { width: 176px; height: 176px; }
+#radial-menu button:nth-child(1) { transform: translate(0,-62px); }
+#radial-menu button:nth-child(2) { transform: translate(58px,42px); }
+#radial-menu button:nth-child(3) { transform: translate(-58px,42px); border-color:#a94444; background:rgba(75,32,37,.96); }
+
+/* ==== v33: concept A — fixed slim bottom bar + one action row ==========
+   The bar is fixed above the bottom nav inside the safe areas and never
+   follows the component or camera. Tapping a tab opens exactly one compact
+   action row ABOVE the bar; tapping it again (or the chevron) closes it.
+   Scene interaction never opens/closes/moves the menu, and menu touches
+   are isolated in JS (stopPropagation) so they cannot move the camera or
+   drag a component. */
+#workspace #manual-control-dock {
+  flex-direction: column-reverse !important; /* action row above the bar */
+  max-width: 760px !important;
+  max-height: none !important;
+  touch-action: manipulation;
+}
+#manual-control-dock .manual-dock-header {
+  flex: 0 0 auto; align-items: center; gap: 6px; padding: 5px 8px;
+  touch-action: manipulation;
+}
+#manual-control-dock .manual-dock-heading {
+  flex: 0 1 auto; min-width: 64px; max-width: 150px;
+}
+#manual-control-dock .manual-dock-heading strong { font-size: 13px; white-space: nowrap; }
+#manual-control-dock .manual-dock-tabs {
+  flex: 1 1 auto; min-width: 0; display: flex; gap: 4px; padding: 0;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+  touch-action: pan-x;
+}
+#manual-control-dock .manual-dock-tabs::-webkit-scrollbar { display: none; }
+#manual-control-dock .manual-dock-tabs button {
+  flex: 1 0 auto; min-height: 44px !important; padding: 4px 12px !important;
+  font-size: 14px !important;
+}
+#manual-control-dock #manual-dock-toggle {
+  flex: 0 0 auto; width: 48px; min-width: 48px; min-height: 44px !important;
+  display: flex; align-items: center; justify-content: center;
+  padding: 4px !important;
+}
+#manual-control-dock .manual-dock-quick { display: none !important; }
+#manual-control-dock #manual-dock-content {
+  flex: 0 1 auto; border-top: none; border-bottom: 1px solid #2c4258;
+}
+#manual-control-dock .manual-dock-panels {
+  max-height: 24dvh; overflow-x: auto; overflow-y: auto;
+  padding: 6px 8px; touch-action: pan-x pan-y;
+  overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+}
+@media (orientation: landscape) {
+  #manual-control-dock .manual-dock-panels { max-height: 18dvh; }
+}
+#manual-control-dock .manual-dock-panel:not([hidden]) {
+  display: flex !important; flex-direction: row; flex-wrap: nowrap;
+  align-items: center; gap: 10px; width: max-content; min-width: 100%;
+}
+#manual-control-dock .manual-dock-panel > * { flex: 0 0 auto; }
+#manual-control-dock .manual-control-group { margin-bottom: 0; }
+#manual-control-dock .manual-scope-label { margin-top: 0; }
+#manual-control-dock select { width: auto; min-width: 132px; margin-top: 2px; }
+#manual-control-dock input[type="range"] { touch-action: none; }
+#manual-control-dock #manual-dock-status {
+  padding: 3px 10px 5px; font-size: 11px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+/* Move tab: arrows in ONE row (left / forward / back / right). */
+#manual-control-dock .manual-dpad {
+  grid-template-columns: repeat(4, 48px) !important;
+  grid-template-rows: 48px !important; gap: 4px !important;
+}
+#manual-control-dock .manual-dpad [data-move="x-"] { grid-column: 1; grid-row: 1; }
+#manual-control-dock .manual-dpad [data-move="z-"] { grid-column: 2; grid-row: 1; }
+#manual-control-dock .manual-dpad [data-move="z+"] { grid-column: 3; grid-row: 1; }
+#manual-control-dock .manual-dpad [data-move="x+"] { grid-column: 4; grid-row: 1; }
+#manual-control-dock #body-drag-hint { max-width: 110px; margin-top: 0; }
+/* Rotate/size groups sit side by side in the row; sliders keep usable width. */
+#manual-control-dock #rotation-controls { min-width: 340px; }
+#manual-control-dock #pipe-controls { width: 360px; margin-bottom: 0; }
+#manual-control-dock .manual-scale { min-width: 300px; margin-top: 0 !important; }
+#manual-control-dock .manual-options-actions {
+  display: flex; gap: 6px; margin-bottom: 0;
+}
+#manual-control-dock .manual-options-actions button { min-height: 46px !important; white-space: nowrap; }
+#manual-control-dock #touch-options { margin-top: 0; padding-top: 0; border-top: none; }
+#manual-control-dock #touch-options > small { display: none; }
+#manual-control-dock .touch-options-grid { display: flex; gap: 6px; }
+#manual-control-dock .touch-options-grid button { min-height: 46px; white-space: nowrap; }
+#manual-control-dock #selected-component-connections {
+  display: flex; align-items: center; gap: 8px;
+}
+#manual-control-dock #reconnect-options,
+#manual-control-dock #selected-connections-list { display: flex; gap: 6px; }
+@media (prefers-reduced-motion: reduce) {
+  #workspace #manual-control-dock,
+  #manual-control-dock .manual-dock-chevron { transition: none !important; }
+}
+/* X: full close of the bar; tiny fixed reopen pill while hidden. */
+#manual-control-dock #manual-dock-close {
+  flex: 0 0 auto; width: 44px; min-width: 44px; min-height: 44px !important;
+  display: flex; align-items: center; justify-content: center;
+  padding: 4px !important; font-size: 17px !important; font-weight: 700;
+  color: #f0c9cc !important; border-color: #6e3a40 !important;
+  background: rgba(90, 32, 38, .55) !important;
+}
+#workspace #manual-dock-reopen {
+  position: absolute !important; z-index: 70 !important;
+  right: calc(env(safe-area-inset-right, 0px) + 10px) !important;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 10px) !important;
+  min-width: 64px; min-height: 44px; padding: 8px 16px;
+  border: 1px solid #398fd1; border-radius: 999px;
+  background: rgba(10, 20, 32, .88); color: #f3f7fb;
+  font: inherit; font-size: 14px; font-weight: 700;
+  touch-action: manipulation;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+#workspace #manual-dock-reopen[hidden] { display: none !important; }
