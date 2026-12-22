@@ -35,9 +35,12 @@
     panel.dir = "rtl";
     panel.hidden = true;
     panel.setAttribute("aria-label", "יצירת רכיב פרמטרי");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
+    panel.setAttribute("data-no-camera-gesture", "");
     panel.innerHTML =
       '<div class="builder-header"><strong>צור רכיב · קטע צינור עם אוגנים</strong>' +
-      '<button type="button" id="close-component-builder" aria-label="סגור בונה רכיבים">✕</button></div>' +
+      '<button type="button" id="close-component-builder" class="builder-close-button" aria-label="סגור בונה רכיבים בלי לשמור">✕ סגור</button></div>' +
       '<div id="builder-preview-wrap"><canvas id="builder-preview" aria-label="תצוגה מקדימה תלת־ממדית"></canvas>' +
       '<small>גרור על התצוגה כדי לסובב את המודל</small></div>' +
       '<div class="builder-fields">' +
@@ -55,13 +58,42 @@
       '<div class="builder-actions">' +
       '<button type="button" id="builder-save">שמור בספרייה שלי</button>' +
       '<button type="button" id="builder-save-add">שמור והוסף לסצנה</button>' +
+      '<button type="button" id="builder-cancel" class="builder-cancel-button">ביטול — סגור בלי לשמור</button>' +
       '</div>' +
       '<p id="builder-status" role="status"></p>';
     workspace.appendChild(panel);
-    ["pointerdown", "pointermove", "pointerup", "touchstart", "wheel"].forEach(function (type) {
-      panel.addEventListener(type, function (event) { event.stopPropagation(); }, { passive: true });
-      group.addEventListener(type, function (event) { event.stopPropagation(); }, { passive: true });
-    });
+    // Full touch isolation: nothing inside the builder (preview drag,
+    // panel scroll, fields, pinch, wheel) may reach the scene/camera.
+    // Camera handlers listen on #workspace in the capture phase, so the
+    // panel is also marked role=dialog/aria-modal/data-no-camera-gesture
+    // and camera.js excludes #component-builder explicitly; these bubble
+    // listeners are the second barrier for every other scene handler.
+    ["pointerdown", "pointermove", "pointerup", "pointercancel",
+     "touchstart", "touchmove", "touchend", "touchcancel",
+     "mousedown", "mousemove", "mouseup", "wheel", "dblclick",
+     "contextmenu", "gesturestart", "gesturechange", "gestureend"]
+      .forEach(function (type) {
+        const options = { passive: true };
+        panel.addEventListener(type, function (event) { event.stopPropagation(); }, options);
+        group.addEventListener(type, function (event) { event.stopPropagation(); }, options);
+      });
+
+    // Opening the builder freezes scene camera + component dragging
+    // (camera.js / components.js check this flag); closing restores
+    // exactly the previous state - the camera is never moved here.
+    function openBuilder() {
+      window.__simulationBuilderOpen = true;
+      panel.hidden = false;
+      panel.scrollTop = 0;
+    }
+    function closeBuilder() {
+      // Simple, explicit exit: closes without saving anything.
+      if (document.activeElement && panel.contains(document.activeElement)) {
+        document.activeElement.blur();
+      }
+      panel.hidden = true;
+      window.__simulationBuilderOpen = false;
+    }
 
     const fields = {
       name: panel.querySelector("#builder-name"),
@@ -97,10 +129,14 @@
       };
       let dragging = null;
       canvas.addEventListener("pointerdown", function (event) {
+        event.preventDefault();
+        event.stopPropagation();
         dragging = { x: event.clientX, y: event.clientY };
-        canvas.setPointerCapture(event.pointerId);
+        try { canvas.setPointerCapture(event.pointerId); } catch (error) {}
       });
       canvas.addEventListener("pointermove", function (event) {
+        event.preventDefault();
+        event.stopPropagation();
         if (!dragging) return;
         preview.yaw -= (event.clientX - dragging.x) * 0.01;
         preview.pitch = Math.max(-1.2, Math.min(1.2,
@@ -109,8 +145,19 @@
         renderPreview();
       });
       ["pointerup", "pointercancel"].forEach(function (type) {
-        canvas.addEventListener(type, function () { dragging = null; });
+        canvas.addEventListener(type, function (event) {
+          event.preventDefault();
+          event.stopPropagation();
+          dragging = null;
+        });
       });
+      ["touchstart", "touchmove", "touchend", "touchcancel", "wheel"]
+        .forEach(function (type) {
+          canvas.addEventListener(type, function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+          }, { passive: false });
+        });
       return preview;
     }
     function renderPreview() {
@@ -226,7 +273,7 @@
         fields.length.value = definition.parameters.lengthM;
         fields.dn.value = String(definition.parameters.nominalDiameter);
         fields.wall.value = definition.parameters.wallThicknessMm;
-        panel.hidden = false;
+        openBuilder();
         builderStatus.textContent = "עריכת \"" + definition.name + "\" (גרסה " +
           (definition.version || 1) + "). שמירה תיצור גרסה " +
           ((definition.version || 1) + 1) + "; מופעים שכבר בסצנה לא ישתנו.";
@@ -280,7 +327,7 @@
           return;
         }
         const definition = await saveDefinition();
-        panel.hidden = true;
+        closeBuilder();
         hook.addCustom(definition);
       } catch (error) {
         builderStatus.textContent = error.message || "השמירה נכשלה.";
@@ -289,13 +336,12 @@
 
     group.querySelector("#open-component-builder").addEventListener("click", function () {
       editingDefinition = null;
-      panel.hidden = false;
+      openBuilder();
       builderStatus.textContent = "";
       refreshPreview();
     });
-    panel.querySelector("#close-component-builder").addEventListener("click", function () {
-      panel.hidden = true;
-    });
+    panel.querySelector("#close-component-builder").addEventListener("click", closeBuilder);
+    panel.querySelector("#builder-cancel").addEventListener("click", closeBuilder);
     [fields.length, fields.dn, fields.wall].forEach(function (field) {
       field.addEventListener("input", refreshPreview);
       field.addEventListener("change", refreshPreview);

@@ -1011,23 +1011,44 @@
   }
 }
 
-/* v45 parametric builder: compact, touch-isolated, no animation. */
+/* v45 parametric builder; v46: always-visible exit, full touch
+   isolation from the scene camera, no animation. */
 #workspace #component-builder {
   position: absolute; z-index: 70;
   top: calc(env(safe-area-inset-top, 0px) + 12px);
-  right: 12px; left: 12px;
-  max-height: calc(100dvh - 110px); overflow-y: auto;
-  padding: 14px; border: 1px solid #46627c; border-radius: 16px;
+  right: calc(env(safe-area-inset-right, 0px) + 12px);
+  left: calc(env(safe-area-inset-left, 0px) + 12px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 76px);
+  max-height: none; overflow-y: auto; overscroll-behavior: contain;
+  padding: 0 14px 14px; border: 1px solid #46627c; border-radius: 16px;
   background: rgba(10, 17, 26, .98); color: #e6edf3;
   touch-action: pan-y; pointer-events: auto;
   -webkit-overflow-scrolling: touch;
 }
 #workspace #component-builder[hidden] { display: none !important; }
-#workspace .builder-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-#workspace .builder-header button,
+/* Sticky header: the exit stays visible while scrolling, in landscape
+   and with the keyboard open - it can never scroll off-screen. */
+#workspace .builder-header {
+  position: sticky; top: 0; z-index: 2;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 0 -14px; padding: 10px 14px;
+  background: rgba(10, 17, 26, .98);
+  border-bottom: 1px solid #2c4258; border-radius: 16px 16px 0 0;
+}
+#workspace .builder-close-button {
+  min-height: 48px; min-width: 96px; flex: none;
+  border: 1px solid #7a4a4a; border-radius: 12px;
+  background: #3a1d22; color: #ffd7d7; font-size: 16px; font-weight: 700;
+  touch-action: manipulation;
+}
+#workspace .builder-cancel-button {
+  grid-column: 1 / -1; min-height: 48px;
+  border-color: #7a4a4a !important; background: #3a1d22 !important; color: #ffd7d7 !important;
+  font-size: 15px; font-weight: 700; touch-action: manipulation;
+}
 #workspace .builder-open-button,
 #workspace .builder-actions button,
-#workspace .my-component-delete { min-height: 44px; min-width: 44px; }
+#workspace .my-component-delete { min-height: 48px; min-width: 48px; }
 #workspace .builder-open-button {
   width: 100%; margin: 2px 0 8px; border: 1px solid #438bd4; border-radius: 10px;
   background: #183b5a; color: #fff; font-size: 15px;
@@ -1060,6 +1081,10 @@
 @media (max-width: 430px) {
   #workspace .builder-fields { grid-template-columns: 1fr; }
   #workspace #builder-preview { height: 150px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  #workspace #component-builder { bottom: calc(env(safe-area-inset-bottom, 0px) + 64px); }
+  #workspace #builder-preview { height: 120px; }
 }
 @media (prefers-reduced-motion: reduce) {
   #workspace #component-builder, #workspace #component-builder * { transition: none !important; animation: none !important; }

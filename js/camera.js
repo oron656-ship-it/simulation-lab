@@ -181,12 +181,13 @@
       if (!targetElement || !workspace.contains(targetElement)) return false;
       // Do not hijack touches that begin on actual controls or draggable overlays.
       if (targetElement.closest(
-        "button, input, select, textarea, a, [role='button'], #camera-joystick-controls, #component-library, #manual-controls, #manual-control-dock, #object-properties, #component-manager, #assembly-manager, #selected-component-connections, [role='dialog'], [role='menu'], [aria-modal='true'], [data-no-camera-gesture]"
+        "button, input, select, textarea, a, [role='button'], #camera-joystick-controls, #component-library, #component-builder, #manual-controls, #manual-control-dock, #object-properties, #component-manager, #assembly-manager, #selected-component-connections, [role='dialog'], [role='menu'], [aria-modal='true'], [data-no-camera-gesture]"
       )) return false;
       return true;
     }
 
     function onWorkspacePointerDown(event) {
+      if (window.__simulationBuilderOpen) return;
       if (window.__simulationComponentDragging) return;
       if (window.SimulationComponents && window.SimulationComponents.isDragging &&
           window.SimulationComponents.isDragging()) return;
@@ -216,7 +217,7 @@
       const touchTarget = touch && touch.target instanceof Element ? touch.target : null;
       if (!touchTarget || !workspace.contains(touchTarget)) return false;
       return !touchTarget.closest(
-        "button, input, select, textarea, a, [role='button'], #camera-joystick-controls, #component-library, #manual-controls, #manual-control-dock, #object-properties, #component-manager, #assembly-manager, #selected-component-connections, [role='dialog'], [role='menu'], [aria-modal='true'], [data-no-camera-gesture]"
+        "button, input, select, textarea, a, [role='button'], #camera-joystick-controls, #component-library, #component-builder, #manual-controls, #manual-control-dock, #object-properties, #component-manager, #assembly-manager, #selected-component-connections, [role='dialog'], [role='menu'], [aria-modal='true'], [data-no-camera-gesture]"
       );
     }
 
@@ -227,6 +228,7 @@
     }
 
     function onTouchStart(event) {
+      if (window.__simulationBuilderOpen) return;
       if (window.__simulationComponentDragging) return;
       if (window.SimulationComponents && window.SimulationComponents.isDragging &&
           window.SimulationComponents.isDragging()) return;
@@ -240,6 +242,7 @@
     }
 
     function onTouchMove(event) {
+      if (window.__simulationBuilderOpen) return;
       if (window.__simulationComponentDragging) return;
       if (window.SimulationComponents && window.SimulationComponents.isDragging &&
           window.SimulationComponents.isDragging()) return;
@@ -270,6 +273,7 @@
     workspace.addEventListener("touchcancel", onTouchEnd, true);
 
     function onWheel(event) {
+      if (window.__simulationBuilderOpen) return;
       if (!isCameraGestureSurface(event)) return;
       if (window.__simulationComponentDragging) return;
       if (window.SimulationComponents && window.SimulationComponents.isDragging &&
@@ -345,6 +349,7 @@
 
     function joystickTick(time) {
       joystickFrame = 0;
+      if (window.__simulationBuilderOpen) { stopJoystick(); return; }
       if (joystickPointerId === null || document.visibilityState === "hidden") return;
       const delta = joystickLastTime ? Math.min((time - joystickLastTime) / 1000, 0.05) : 0;
       joystickLastTime = time;
@@ -386,6 +391,7 @@
     }
 
     function onJoystickDown(event) {
+      if (window.__simulationBuilderOpen) return;
       if (event.button !== undefined && event.button !== 0) return;
       event.preventDefault();
       event.stopPropagation();
@@ -451,6 +457,7 @@
     }
 
     function onJoystickReset(event) {
+      if (window.__simulationBuilderOpen) return;
       event.preventDefault();
       event.stopPropagation();
       reset();

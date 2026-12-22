@@ -1,25 +1,25 @@
 /* Offline application shell cache. Bump CACHE_VERSION when app assets change. */
 "use strict";
 
-const CACHE_VERSION = "simulation-lab-main-shell-v45-parametric-builder";
+const CACHE_VERSION = "simulation-lab-main-shell-v46-builder-exit-isolation";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.json",
   "./styles.css?v=joystick-edge-1",
-  "./manual-controls.css?v=parametric-builder-1",
+  "./manual-controls.css?v=builder-exit-isolation-1",
   "./js/viewport.js?v=landscape-layout-1",
   "./js/vendor/three.min.js?v=three-0.160.0-local",
   "./js/axes.js?v=axes-bidirectional-lines-6",
-  "./js/camera.js?v=move-only-lock-1",
+  "./js/camera.js?v=builder-exit-isolation-1",
   "./js/scene.js?v=grid-bounds-1",
   "./js/ui.js?v=rotation-9",
-  "./js/storage.js?v=parametric-builder-1",
-  "./js/connectors.js?v=parametric-builder-1",
+  "./js/storage.js?v=builder-exit-isolation-1",
+  "./js/connectors.js?v=builder-exit-isolation-1",
   "./js/connection-visuals.js?v=real-flange-1",
-  "./js/custom-components.js?v=parametric-builder-1",
-  "./js/components.js?v=parametric-builder-1",
-  "./js/builder.js?v=parametric-builder-1",
+  "./js/custom-components.js?v=builder-exit-isolation-1",
+  "./js/components.js?v=builder-exit-isolation-1",
+  "./js/builder.js?v=builder-exit-isolation-1",
   "./js/assembly.js?v=assembly-core-1",
   "./js/main.js?v=local-storage-autosave-1",
   "./js/register-sw.js?v=sw-update-timestamp-2"
@@ -82,7 +82,7 @@ self.addEventListener("fetch", function (event) {
         return response;
       }).catch(async function () {
         return (await caches.match(request)) ||
-          (await caches.match(new URL("./js/camera.js?v=move-only-lock-1", self.registration.scope).href)) ||
+          (await caches.match(new URL("./js/camera.js?v=builder-exit-isolation-1", self.registration.scope).href)) ||
           new Response("קובץ המצלמה אינו זמין כרגע.", {
             status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" }
           });

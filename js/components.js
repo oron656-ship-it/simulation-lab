@@ -3440,6 +3440,7 @@
       longPressStart = null;
     }
     canvas.addEventListener("pointerdown", function (event) {
+      if (window.__simulationBuilderOpen) return;
       activeCanvasPointers.add(event.pointerId);
       if (activeCanvasPointers.size > 1) { cancelLongPress(); return; }
       if (!selected || !touchOptions.radial || (event.button !== undefined && event.button !== 0)) return;
@@ -3946,6 +3947,7 @@
       });
     }
     function onTransformDown(event) {
+      if (window.__simulationBuilderOpen) return;
       if (event.button !== undefined && event.button !== 0) return;
       if (dragState) return; // a second finger never rewrites the active drag
       const ray = makeRay(event);
@@ -4605,10 +4607,12 @@
     });
 
     function onCanvasPointerDown(event) {
+      if (window.__simulationBuilderOpen) return;
       if (dragState) return;
       pointerStart = { x: event.clientX, y: event.clientY };
     }
     function onCanvasPointerUp(event) {
+      if (window.__simulationBuilderOpen) { pointerStart = null; return; }
       if (!pointerStart) return;
       const moved = Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y);
       pointerStart = null;
