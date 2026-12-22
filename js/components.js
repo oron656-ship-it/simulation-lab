@@ -70,7 +70,7 @@
       [-0.88, 0.88].forEach(function (x) {
         part(new THREE.CylinderGeometry(0.2, 0.2, 0.08, 24), accent, x, 0.18, 0).rotation.z = Math.PI / 2;
       });
-      group.userData.dimensions = { length: 2, diameter: 0.26, unit: "m" };
+      group.userData.dimensions = { length: 1.84, diameter: 0.26, unit: "m" };
     } else if (type === "valve") {
       part(new THREE.CylinderGeometry(0.16, 0.16, 0.72, 24), metal, 0, 0.18, 0).rotation.z = Math.PI / 2;
       part(new THREE.SphereGeometry(0.29, 24, 16), accent, 0, 0.18, 0);
