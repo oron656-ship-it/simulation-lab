@@ -960,3 +960,31 @@
 @media (prefers-reduced-motion: reduce) {
   #rotation-controls button, #rotation-exact-editor input { transition: none !important; }
 }
+
+/* ==== v43: read-only alignment indicator badge =======================
+   Small fixed badge above the bottom dock. pointer-events:none so it
+   can never capture touch or interfere with dragging/camera. Static:
+   no animation, no flashing (Reduce Motion safe). Green only when the
+   selected centre is on the same line as another component. */
+#workspace #alignment-indicator {
+  position: absolute !important; z-index: 69 !important;
+  left: 50% !important; transform: translateX(-50%);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 62px) !important;
+  max-width: calc(100% - 24px);
+  padding: 6px 12px;
+  border: 1px solid #2c4258; border-radius: 999px;
+  background: rgba(10, 20, 32, .88); color: #d7e6f5;
+  font: inherit; font-size: 13px; font-weight: 700; line-height: 1.35;
+  text-align: center; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+  pointer-events: none !important;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+#workspace #alignment-indicator[hidden] { display: none !important; }
+#workspace #alignment-indicator.is-aligned {
+  border-color: #35e07a; color: #b9f4cf;
+  background: rgba(8, 42, 24, .9);
+}
+@media (prefers-reduced-motion: reduce) {
+  #workspace #alignment-indicator { transition: none !important; }
+}

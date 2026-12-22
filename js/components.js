@@ -684,6 +684,78 @@
     return (Number.isInteger(shown) ? String(shown) : shown.toFixed(1)) + "°";
   }
 
+  // ---- Alignment indicator (read-only; never moves anything) ----
+  // The user arranges components himself: this only reports whether the
+  // selected centre shares an X or Z line with another component centre
+  // and whether its angle is straight with the grid. No snap, no layout.
+  const ALIGNMENT_TOLERANCE_M = 0.02; // 2 cm counts as "in line"
+  const ALIGNMENT_NEAR_M = 0.30;      // report deviation up to 30 cm
+  function alignmentIndicatorState(selected, others, yawDegrees) {
+    const yaw = normalizeDegrees360(yawDegrees);
+    const nearestStraight = (Math.round(yaw / 90) * 90) % 360;
+    const angleDeviation = Math.abs(shortestAngleDelta(nearestStraight, yaw));
+    const angle = {
+      yaw: yaw,
+      nearestStraight: nearestStraight,
+      deviationDegrees: angleDeviation,
+      straightWithGrid: angleDeviation <= 0.5
+    };
+    let best = null;
+    (others || []).forEach(function (other) {
+      if (!other || !Number.isFinite(other.x) || !Number.isFinite(other.z)) return;
+      // Same x => centres share a line running along Z; the lateral
+      // deviation is measured on X. Same z => line along X, deviation on Z.
+      const candidates = [
+        { axis: "x", lineAxis: "z", signedDeviation: selected.x - other.x },
+        { axis: "z", lineAxis: "x", signedDeviation: selected.z - other.z }
+      ];
+      candidates.forEach(function (candidate) {
+        const deviation = Math.abs(candidate.signedDeviation);
+        if (!best || deviation < best.deviationM) {
+          best = {
+            name: other.name || "רכיב",
+            x: other.x,
+            z: other.z,
+            axis: candidate.axis,
+            lineAxis: candidate.lineAxis,
+            signedDeviationM: candidate.signedDeviation,
+            deviationM: deviation
+          };
+        }
+      });
+    });
+    const line = best && best.deviationM <= ALIGNMENT_NEAR_M ? {
+      name: best.name,
+      x: best.x,
+      z: best.z,
+      axis: best.axis,
+      lineAxis: best.lineAxis,
+      signedDeviationM: best.signedDeviationM,
+      deviationM: best.deviationM,
+      deviationCm: Math.round(best.deviationM * 100),
+      aligned: best.deviationM <= ALIGNMENT_TOLERANCE_M
+    } : null;
+    const angleText = angle.straightWithGrid
+      ? "ישר עם הגריד ✓ (" + formatAngleDegrees(yaw) + ")"
+      : "זווית " + formatAngleDegrees(yaw) + ", " +
+        formatAngleDegrees(angleDeviation) + " מהישר הקרוב (" +
+        formatAngleDegrees(nearestStraight) + ")";
+    let lineText;
+    if (!line) lineText = "אין רכיב באותו קו";
+    else if (line.aligned) lineText = "בקו ישר ✓ עם " + line.name;
+    else {
+      lineText = "סטייה " + line.deviationCm + " ס״מ מהקו עם " + line.name +
+        " — הזז בציר " + line.axis.toUpperCase();
+    }
+    return {
+      toleranceM: ALIGNMENT_TOLERANCE_M,
+      nearM: ALIGNMENT_NEAR_M,
+      line: line,
+      angle: angle,
+      text: lineText + " · " + angleText
+    };
+  }
+
   function initialize(sceneApi) {
     if (!sceneApi || !sceneApi.scene || !sceneApi.camera || !window.THREE) return;
     const THREE = window.THREE;
@@ -1687,6 +1759,10 @@
     // Fault 2 touch manipulation state.
     let bodyDragProxy = null;
     let centerlineGuide = null;
+    let alignmentGuide = null;
+    let alignmentAlignedLine = null;
+    let alignmentBadge = null;
+    let alignmentBadgeText = "";
     let selectedGhost = null;
     let selectedGhostEntries = [];
     let lastSelectionTap = null;
@@ -1914,6 +1990,16 @@
     workspace.appendChild(controlDock);
     workspace.appendChild(dockReopenPill);
     workspace.appendChild(historyControls);
+    // Small fixed read-only alignment badge above the dock. It never
+    // captures touch (pointer-events:none in CSS), never moves the
+    // camera and never arranges anything: it only reports line/angle.
+    alignmentBadge = document.createElement("div");
+    alignmentBadge.id = "alignment-indicator";
+    alignmentBadge.dir = "rtl";
+    alignmentBadge.hidden = true;
+    alignmentBadge.setAttribute("role", "status");
+    alignmentBadge.setAttribute("aria-label", "חיווי יישור לקו ולגריד");
+    workspace.appendChild(alignmentBadge);
     const connectionManager = document.createElement("section");
     connectionManager.id = "selected-component-connections";
     connectionManager.dir = "rtl";
@@ -3128,6 +3214,18 @@
     syncTouchOptionButtons();
 
     function disposeGizmo() {
+      if (alignmentBadge) {
+        alignmentBadge.hidden = true;
+        alignmentBadgeText = "";
+      }
+      [alignmentGuide, alignmentAlignedLine].forEach(function (line) {
+        if (!line) return;
+        sceneApi.scene.remove(line);
+        line.geometry.dispose();
+        line.material.dispose();
+      });
+      alignmentGuide = null;
+      alignmentAlignedLine = null;
       if (centerlineGuide) {
         sceneApi.scene.remove(centerlineGuide);
         centerlineGuide.geometry.dispose();
@@ -3275,6 +3373,60 @@
         .setFromPoints(points);
       centerlineGuide.visible = points.length > 0;
     }
+    // Read-only alignment feedback: thin static floor lines through the
+    // selected centre along grid X/Z, a green centre-to-centre segment
+    // when another component shares the line (within 2 cm), and the
+    // fixed badge text. This function only reads positions/angle; it
+    // never writes position, quaternion or scale, and there is no snap.
+    function updateAlignmentIndicator() {
+      if (!selected || !alignmentGuide || !alignmentAlignedLine) return;
+      const closure = new Set(boundsClosure([selected]));
+      const others = getSceneComponents()
+        .filter(function (object) { return object !== selected && !closure.has(object); })
+        .map(function (object) {
+          return {
+            name: object.userData.displayName || "רכיב",
+            x: object.position.x,
+            z: object.position.z
+          };
+        });
+      const state = alignmentIndicatorState(
+        { x: selected.position.x, z: selected.position.z },
+        others,
+        selectedYawDegrees());
+      const y = 0.02;
+      const cx = selected.position.x;
+      const cz = selected.position.z;
+      alignmentGuide.geometry.dispose();
+      alignmentGuide.geometry = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(-GRID_HALF_SIZE, y, cz),
+        new THREE.Vector3(GRID_HALF_SIZE, y, cz),
+        new THREE.Vector3(cx, y, -GRID_HALF_SIZE),
+        new THREE.Vector3(cx, y, GRID_HALF_SIZE)
+      ]);
+      alignmentGuide.visible = true;
+      if (state.line && state.line.aligned) {
+        alignmentAlignedLine.geometry.dispose();
+        alignmentAlignedLine.geometry = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(cx, y + 0.01, cz),
+          new THREE.Vector3(state.line.x, y + 0.01, state.line.z)
+        ]);
+        alignmentAlignedLine.visible = true;
+      } else {
+        alignmentAlignedLine.visible = false;
+      }
+      if (alignmentBadge) {
+        alignmentBadge.hidden = false;
+        alignmentBadge.classList.toggle("is-aligned",
+          !!(state.line && state.line.aligned));
+        alignmentBadge.classList.toggle("is-grid-straight",
+          state.angle.straightWithGrid);
+        if (alignmentBadgeText !== state.text) {
+          alignmentBadgeText = state.text;
+          alignmentBadge.textContent = state.text;
+        }
+      }
+    }
     function updateGizmo() {
       // No RGB axis gizmo and no pipe-end handles: touch on the component
       // only translates it (body drag); rotation, angle and scaling live
@@ -3283,6 +3435,7 @@
       if (!selected) return;
       updateBodyDragProxy();
       updateCenterlineGuide();
+      updateAlignmentIndicator();
       updateSelectedGhost();
       if (selectionBox) selectionBox.visible = !activeAssemblyId;
       updateAssemblyBoundsBox();
@@ -3316,6 +3469,31 @@
       centerlineGuide.raycast = function () {};
       centerlineGuide.userData = { centerlineGuide: true };
       sceneApi.scene.add(centerlineGuide);
+      // Alignment feedback lines (read-only, static, never raycast):
+      // pale blue cross through the selected centre along grid X/Z on
+      // the floor, plus a green centre-to-centre segment when another
+      // component is on the same line. No snap, no auto-arrange.
+      alignmentGuide = new THREE.LineSegments(
+        new THREE.BufferGeometry(),
+        new THREE.LineBasicMaterial({
+          color: 0x6fb7ff, transparent: true, opacity: 0.35,
+          depthTest: true
+        }));
+      alignmentGuide.renderOrder = 19;
+      alignmentGuide.raycast = function () {};
+      alignmentGuide.userData = { alignmentGuide: true };
+      sceneApi.scene.add(alignmentGuide);
+      alignmentAlignedLine = new THREE.LineSegments(
+        new THREE.BufferGeometry(),
+        new THREE.LineBasicMaterial({
+          color: 0x35e07a, transparent: true, opacity: 0.95,
+          depthTest: false
+        }));
+      alignmentAlignedLine.renderOrder = 21;
+      alignmentAlignedLine.raycast = function () {};
+      alignmentAlignedLine.userData = { alignmentAlignedLine: true };
+      alignmentAlignedLine.visible = false;
+      sceneApi.scene.add(alignmentAlignedLine);
       buildSelectedGhost();
       updateGizmo();
     }
@@ -4291,6 +4469,11 @@
       normalize360: normalizeDegrees360,
       shortestDelta: shortestAngleDelta,
       format: formatAngleDegrees
+    },
+    _alignment: {
+      toleranceM: ALIGNMENT_TOLERANCE_M,
+      nearM: ALIGNMENT_NEAR_M,
+      state: alignmentIndicatorState
     },
     _stableDrag: {
       deadzonePx: STABLE_DRAG_DEADZONE_PX,
