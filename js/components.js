@@ -363,6 +363,122 @@
     };
   }
 
+  // ---- Move-only manual drag lock (v40, pure, also used by Node tests) ----
+  // A one-finger drag that starts on the selected component, its end, or
+  // the narrow screen margin around it is translation only. The screen
+  // hull test claims that margin before the camera can orbit (which made
+  // the component appear to grow/shrink by perspective), while touches
+  // farther away remain ordinary camera gestures. The lock snapshot is
+  // restored during the drag, on release, and after the fixed-joint
+  // solver runs, so no solver or release path can resize/rotate a dragged
+  // or connected component. Size/angle changes remain menu actions.
+  const MOVE_ONLY_EDGE_MARGIN_PX = 36;
+  const FLANGE_OD_EQUAL_TOLERANCE = 0.0005; // 0.5 mm
+  function convexHull2D(points) {
+    const sorted = (points || []).filter(function (point) {
+      return point && Number.isFinite(point.x) && Number.isFinite(point.y);
+    }).slice().sort(function (a, b) { return a.x - b.x || a.y - b.y; });
+    const unique = [];
+    sorted.forEach(function (point) {
+      const last = unique[unique.length - 1];
+      if (!last || last.x !== point.x || last.y !== point.y) unique.push(point);
+    });
+    if (unique.length <= 1) return unique;
+    function cross(origin, a, b) {
+      return (a.x - origin.x) * (b.y - origin.y) -
+        (a.y - origin.y) * (b.x - origin.x);
+    }
+    const lower = [], upper = [];
+    unique.forEach(function (point) {
+      while (lower.length >= 2 &&
+          cross(lower[lower.length - 2], lower[lower.length - 1], point) <= 0) lower.pop();
+      lower.push(point);
+    });
+    unique.slice().reverse().forEach(function (point) {
+      while (upper.length >= 2 &&
+          cross(upper[upper.length - 2], upper[upper.length - 1], point) <= 0) upper.pop();
+      upper.push(point);
+    });
+    lower.pop(); upper.pop();
+    return lower.concat(upper);
+  }
+  function distancePointToSegment2D(point, a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const lengthSq = dx * dx + dy * dy;
+    const t = lengthSq ? Math.max(0, Math.min(1,
+      ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSq)) : 0;
+    return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
+  }
+  function screenPointNearHull(point, points, marginPx) {
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return false;
+    const hull = convexHull2D(points);
+    if (!hull.length) return false;
+    const margin = Number.isFinite(marginPx) ? Math.max(0, marginPx) : MOVE_ONLY_EDGE_MARGIN_PX;
+    if (hull.length === 1) {
+      return Math.hypot(point.x - hull[0].x, point.y - hull[0].y) <= margin;
+    }
+    if (hull.length === 2) {
+      return distancePointToSegment2D(point, hull[0], hull[1]) <= margin;
+    }
+    let sign = 0, nearestEdge = Infinity;
+    for (let i = 0; i < hull.length; i += 1) {
+      const a = hull[i], b = hull[(i + 1) % hull.length];
+      nearestEdge = Math.min(nearestEdge, distancePointToSegment2D(point, a, b));
+      const cross = (b.x - a.x) * (point.y - a.y) -
+        (b.y - a.y) * (point.x - a.x);
+      if (Math.abs(cross) > 1e-9) {
+        const currentSign = Math.sign(cross);
+        if (sign && currentSign !== sign) return nearestEdge <= margin;
+        sign = currentSign;
+      }
+    }
+    return true; // inside the projected component hull
+  }
+  function flangeOuterDiametersEqual(odA, odB) {
+    return Number.isFinite(odA) && Number.isFinite(odB) &&
+      Math.abs(odA - odB) <= FLANGE_OD_EQUAL_TOLERANCE;
+  }
+  function captureMoveOnlyLock(objects) {
+    const seen = new Set(), snapshots = [];
+    (objects || []).forEach(function (object) {
+      if (!object || seen.has(object)) return;
+      seen.add(object);
+      const flanges = [];
+      object.traverse(function (node) {
+        if (node.userData && node.userData.flangePortId) {
+          flanges.push({
+            node: node,
+            scale: node.scale.clone(),
+            quaternion: node.quaternion.clone()
+          });
+        }
+      });
+      snapshots.push({
+        object: object,
+        scale: object.scale.clone(),
+        quaternion: object.quaternion.clone(),
+        flanges: flanges
+      });
+    });
+    return snapshots;
+  }
+  function enforceMoveOnlyLock(lock) {
+    (lock || []).forEach(function (snapshot) {
+      snapshot.object.scale.copy(snapshot.scale);
+      snapshot.object.quaternion.copy(snapshot.quaternion);
+      snapshot.flanges.forEach(function (flange) {
+        flange.node.scale.copy(flange.scale);
+        flange.node.quaternion.copy(flange.quaternion);
+      });
+      snapshot.object.updateMatrixWorld(true);
+    });
+  }
+  function moveOnlyLockHas(lock, object) {
+    return !!(lock || []).some(function (snapshot) {
+      return snapshot.object === object;
+    });
+  }
+
   // ---- One straight connection axis (pure, also used by Node tests) ----
   // Port centreline heights differ a lot by design (tank side port
   // y=1.01 m, pipe 0.20 m, valve 0.29 m, pump 0.31 m at base scale, and
@@ -2428,9 +2544,17 @@
         for (let j = 0; j < matches.length; j += 1) {
           const match = matches[j];
           if (!faceToFaceState(selected, match.sourcePort, match.candidate, match.targetPort).ok) continue;
+          const sourceFlange = worldFlangeState(selected, match.sourcePort, THREE);
+          const targetFlange = worldFlangeState(match.candidate, match.targetPort, THREE);
+          if (!flangeOuterDiametersEqual(
+              sourceFlange.outerDiameter, targetFlange.outerDiameter)) {
+            return "האוגנים צמודים על אותו ציר, אבל קטרי האוגן אינם שווים. גרירה אינה משנה גודל; ליישור ולהתאמת קוטר השתמש בחיבור מהתפריט.";
+          }
           if (componentBelowFloor(selected)) return "";
           if (hasExternalComponentCollision(selected, match.candidate)) return "";
-          matchFlangePair(selected, match.sourcePort, match.candidate, match.targetPort, THREE);
+          // Deliberately no matchFlangePair here: a drag/nudge release
+          // must never resize a flange. Diameter adaptation is reserved
+          // for the explicit menu-connect action.
           if (window.SimulationConnectors.registerConnection(selected, match)) {
             scheduleSave();
             return "האוגנים כבר צמודים פנים־אל־פנים באותו ציר, והחיבור נרשם בלי לשנות זווית או גודל.";
@@ -2854,7 +2978,14 @@
         cancelLongPress();
         if (!start || !selected) return;
         if (dragState && dragState.mode !== "freeMove") return;
-        if (dragState) dragState = null;
+        if (dragState) {
+          dragState.groupTransforms.forEach(function (item) {
+            item.object.position.copy(item.position);
+            item.object.updateMatrixWorld(true);
+          });
+          enforceMoveOnlyLock(dragState.moveOnlyLock);
+          dragState = null;
+        }
         openRadialMenu(start.x, start.y);
       }, 500);
     }, true);
@@ -3192,8 +3323,64 @@
       return true;
     }
 
+    function selectedScreenEdgeHit(event) {
+      if (!selected) return false;
+      selected.updateMatrixWorld(true);
+      sceneApi.camera.updateMatrixWorld(true);
+      const rect = canvas.getBoundingClientRect();
+      const cameraDirection = sceneApi.camera.getWorldDirection(new THREE.Vector3());
+      const points = [];
+      selected.traverse(function (node) {
+        if (!node.isMesh || !node.visible || !node.geometry) return;
+        if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+        const bb = node.geometry.boundingBox;
+        if (!bb || bb.isEmpty()) return;
+        [bb.min.x, bb.max.x].forEach(function (x) {
+          [bb.min.y, bb.max.y].forEach(function (y) {
+            [bb.min.z, bb.max.z].forEach(function (z) {
+              const world = new THREE.Vector3(x, y, z).applyMatrix4(node.matrixWorld);
+              if (world.clone().sub(sceneApi.camera.position).dot(cameraDirection) <= 0) return;
+              const projected = world.project(sceneApi.camera);
+              if (!Number.isFinite(projected.x) || !Number.isFinite(projected.y)) return;
+              points.push({
+                x: rect.left + (projected.x + 1) / 2 * rect.width,
+                y: rect.top + (1 - projected.y) / 2 * rect.height
+              });
+            });
+          });
+        });
+      });
+      return screenPointNearHull(
+        { x: event.clientX, y: event.clientY }, points, MOVE_ONLY_EDGE_MARGIN_PX);
+    }
+    function refreshLockedJointRelativeMatrices(lock) {
+      if (!assemblyModel || !lock || !lock.length) return;
+      const byComponentId = new Map(getSceneComponents().map(function (object) {
+        return [String(object.userData.componentId), object];
+      }));
+      const nodeById = new Map(assemblyModel.getNodes().map(function (node) {
+        return [node.id, node];
+      }));
+      assemblyModel.getJoints().forEach(function (joint) {
+        if (joint.type !== "fixed" || !joint.properties ||
+            joint.properties.solver !== "fixed-rigid-v1") return;
+        const nodeA = nodeById.get(joint.a), nodeB = nodeById.get(joint.b);
+        const objectA = nodeA && byComponentId.get(String(nodeA.componentId));
+        const objectB = nodeB && byComponentId.get(String(nodeB.componentId));
+        if (!objectA || !objectB || !moveOnlyLockHas(lock, objectB)) return;
+        sceneApi.scene.updateMatrixWorld(true);
+        const relative = new THREE.Matrix4().copy(objectA.matrixWorld)
+          .invert().multiply(objectB.matrixWorld);
+        assemblyModel.updateJoint(joint.id, {
+          properties: Object.assign({}, joint.properties, {
+            relativeMatrix: relative.toArray()
+          })
+        });
+      });
+    }
     function onTransformDown(event) {
       if (event.button !== undefined && event.button !== 0) return;
+      if (dragState) return; // a second finger never rewrites the active drag
       const ray = makeRay(event);
       // Occlusion-proof grab: the selected component's body proxy is
       // raycast first (capture phase), so dragging its screen position
@@ -3202,11 +3389,13 @@
       // a body drag: translation only, never rotate/extend/resize.
       let bodyDragHit = false;
       if (selected) {
+        updateBodyDragProxy(); // current camera distance, not a stale pad
         const bodyTargets = [];
         selected.traverse(function (node) { if (node.isMesh) bodyTargets.push(node); });
         bodyDragHit = !!((bodyDragProxy && bodyDragProxy.visible &&
             ray.intersectObject(bodyDragProxy, false)[0]) ||
-          ray.intersectObjects(bodyTargets, false)[0]);
+          ray.intersectObjects(bodyTargets, false)[0] ||
+          selectedScreenEdgeHit(event));
       }
       // Dragging the selected component body moves it freely across the X/Z work plane.
       if (!dragState && selected && bodyDragHit) {
@@ -3214,12 +3403,16 @@
           const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -selected.position.y);
           const point = new THREE.Vector3();
           if (ray.ray.intersectPlane(plane, point)) {
+            const movementTargets = getTransformTargets(movementScope);
             dragState = {
               pointerId: event.pointerId, mode: "freeMove", plane: plane,
               startClient: { x: event.clientX, y: event.clientY },
               offset: selected.position.clone().sub(point),
               startPosition: selected.position.clone(),
-              groupTransforms: getTransformTargets(movementScope).map(function (object) { return { object: object, position: object.position.clone() }; }),
+              groupTransforms: movementTargets.map(function (object) { return { object: object, position: object.position.clone() }; }),
+              // Lock the dragged group plus its whole connected closure:
+              // scale/quaternion (component and flange) cannot change.
+              moveOnlyLock: captureMoveOnlyLock(boundsClosure(movementTargets)),
               startBounds: null
             };
           }
@@ -3237,6 +3430,7 @@
     }
     function onTransformMove(event) {
       if (!dragState || dragState.pointerId !== event.pointerId || !selected) return;
+      enforceMoveOnlyLock(dragState.moveOnlyLock);
       if (dragState.mode === "freeMove") {
         const point = new THREE.Vector3();
         if (makeRay(event).ray.intersectPlane(dragState.plane, point)) {
@@ -3260,6 +3454,7 @@
         }
       }
       enforceFloorClearance(selected);
+      enforceMoveOnlyLock(dragState.moveOnlyLock);
       updateProperties();
       if (selectionBox) selectionBox.update();
       updateGizmo();
@@ -3282,9 +3477,11 @@
       if (tapMoved <= 7) {
         takeGridNotice();
         window.__simulationComponentDragging = false;
-        if (completedDrag.initialTransform && selected) {
-          restoreComponentTransform(selected, completedDrag.initialTransform);
-        }
+        completedDrag.groupTransforms.forEach(function (item) {
+          item.object.position.copy(item.position);
+          item.object.updateMatrixWorld(true);
+        });
+        enforceMoveOnlyLock(completedDrag.moveOnlyLock);
         if (completedMode === "freeMove" && cycleSelectionAtPoint(event)) return;
         const candidates = componentsAtPoint(event);
         rememberSelectionTap(event, candidates);
@@ -3295,6 +3492,7 @@
       }
       // Safety net: the dragged group is clamped inside as a unit even
       // if a joint solver moved a partner during the drag.
+      enforceMoveOnlyLock(completedDrag.moveOnlyLock);
       const gridClamp = clampObjectsToGrid(
         completedDrag.groupTransforms.map(function (item) { return item.object; }),
         { notify: false });
@@ -3305,6 +3503,9 @@
         ? finalizeSnapping()
         : "ההזזה הסתיימה. הקשרים הקיימים נשמרו.";
       enforceFloorClearance(selected);
+      enforceMoveOnlyLock(completedDrag.moveOnlyLock);
+      refreshLockedJointRelativeMatrices(completedDrag.moveOnlyLock);
+      enforceMoveOnlyLock(completedDrag.moveOnlyLock);
       window.__simulationComponentDragging = false;
       const gridMessage = takeGridNotice();
       dockStatus.textContent = gridMessage
@@ -3908,7 +4109,17 @@
         objectA.updateMatrixWorld(true);
         const relative = new THREE.Matrix4().fromArray(joint.properties.relativeMatrix);
         const desiredWorld = new THREE.Matrix4().multiplyMatrices(objectA.matrixWorld, relative);
-        desiredWorld.decompose(objectB.position, objectB.quaternion, objectB.scale);
+        const solvedPosition = new THREE.Vector3();
+        const solvedQuaternion = new THREE.Quaternion();
+        const solvedScale = new THREE.Vector3();
+        desiredWorld.decompose(solvedPosition, solvedQuaternion, solvedScale);
+        objectB.position.copy(solvedPosition);
+        // A fixed joint may carry position/orientation, but it must never
+        // resize the partner component. During a manual drag its
+        // quaternion is locked too; only position may follow.
+        if (!dragState || !moveOnlyLockHas(dragState.moveOnlyLock, objectB)) {
+          objectB.quaternion.copy(solvedQuaternion);
+        }
         objectB.updateMatrixWorld(true);
         jointObjects.push(objectA, objectB);
       });
@@ -3927,6 +4138,7 @@
       if (selected) enforceFloorClearance(selected);
       // Apply rigid constraints last so floor correction cannot break a joint.
       solveFixedJoints();
+      if (dragState) enforceMoveOnlyLock(dragState.moveOnlyLock);
       if (selectionBox) selectionBox.update();
       if (gizmo) updateGizmo();
       else updateAssemblyBoundsBox();
@@ -3961,6 +4173,15 @@
       centerlinePoints: centerlineGuidePoints
     },
     // Exposed for Node math tests of the grid bounds guard.
+    _moveOnlyLock: {
+      edgeMarginPx: MOVE_ONLY_EDGE_MARGIN_PX,
+      convexHull: convexHull2D,
+      screenPointNearHull: screenPointNearHull,
+      flangeOuterDiametersEqual: flangeOuterDiametersEqual,
+      capture: captureMoveOnlyLock,
+      enforce: enforceMoveOnlyLock,
+      has: moveOnlyLockHas
+    },
     _gridBounds: {
       halfSize: GRID_HALF_SIZE,
       footprintBounds: gridFootprintBounds,

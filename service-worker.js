@@ -1,7 +1,7 @@
 /* Offline application shell cache. Bump CACHE_VERSION when app assets change. */
 "use strict";
 
-const CACHE_VERSION = "simulation-lab-main-shell-v39-real-flange";
+const CACHE_VERSION = "simulation-lab-main-shell-v40-move-only-lock";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -11,13 +11,13 @@ const APP_SHELL = [
   "./js/viewport.js?v=landscape-layout-1",
   "./js/vendor/three.min.js?v=three-0.160.0-local",
   "./js/axes.js?v=axes-bidirectional-lines-6",
-  "./js/camera.js?v=camera-focus-1",
+  "./js/camera.js?v=move-only-lock-1",
   "./js/scene.js?v=grid-bounds-1",
   "./js/ui.js?v=rotation-9",
   "./js/storage.js?v=safari-idb-save-2",
   "./js/connectors.js?v=selective-end-reconnect-1",
   "./js/connection-visuals.js?v=real-flange-1",
-  "./js/components.js?v=real-flange-2",
+  "./js/components.js?v=move-only-lock-1",
   "./js/assembly.js?v=assembly-core-1",
   "./js/main.js?v=local-storage-autosave-1",
   "./js/register-sw.js?v=sw-update-timestamp-2"
@@ -80,7 +80,7 @@ self.addEventListener("fetch", function (event) {
         return response;
       }).catch(async function () {
         return (await caches.match(request)) ||
-          (await caches.match(new URL("./js/camera.js?v=camera-focus-1", self.registration.scope).href)) ||
+          (await caches.match(new URL("./js/camera.js?v=move-only-lock-1", self.registration.scope).href)) ||
           new Response("קובץ המצלמה אינו זמין כרגע.", {
             status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" }
           });

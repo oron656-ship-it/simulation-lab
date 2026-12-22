@@ -187,6 +187,9 @@
     }
 
     function onWorkspacePointerDown(event) {
+      if (window.__simulationComponentDragging) return;
+      if (window.SimulationComponents && window.SimulationComponents.isDragging &&
+          window.SimulationComponents.isDragging()) return;
       if (!isCameraGestureSurface(event)) return;
       onPointerDown(event);
       try { workspace.setPointerCapture(event.pointerId); } catch (error) {}
@@ -224,6 +227,9 @@
     }
 
     function onTouchStart(event) {
+      if (window.__simulationComponentDragging) return;
+      if (window.SimulationComponents && window.SimulationComponents.isDragging &&
+          window.SimulationComponents.isDragging()) return;
       if (event.touches.length !== 2) return;
       if (!isAllowedCameraTouch(event.touches[0]) || !isAllowedCameraTouch(event.touches[1])) return;
       touchPinching = true;
@@ -234,6 +240,9 @@
     }
 
     function onTouchMove(event) {
+      if (window.__simulationComponentDragging) return;
+      if (window.SimulationComponents && window.SimulationComponents.isDragging &&
+          window.SimulationComponents.isDragging()) return;
       if (!touchPinching || event.touches.length < 2) return;
       if (!isAllowedCameraTouch(event.touches[0]) || !isAllowedCameraTouch(event.touches[1])) return;
       const distance = getTouchDistance(event.touches);
