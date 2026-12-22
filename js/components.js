@@ -668,71 +668,142 @@
     controlDock.hidden = true;
     controlDock.setAttribute("aria-label", "לוח שליטה ידנית");
     controlDock.innerHTML =
-      '<div class="manual-dock-title"><strong>שליטה ידנית</strong><span id="manual-selected-name">רכיב נבחר</span><button type="button" id="manual-dock-toggle" aria-expanded="false" aria-controls="manual-dock-content">פתח שליטה</button><button type="button" id="snap-toggle" aria-pressed="true">הצמדה פעילה</button></div><div id="manual-dock-content">' +
-      '<div class="manual-dock-actions"><button type="button" id="delete-selected-component" class="manual-delete-button">מחק רכיב נבחר</button><button type="button" id="isolation-toggle" aria-pressed="false">מצב בידוד</button><div class="manual-transform-space" aria-label="מערכת צירים"><button type="button" data-transform-space="local" aria-pressed="true">מקומי</button><button type="button" data-transform-space="global" aria-pressed="false">גלובלי</button></div></div>' +
-      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0">' +
-        '<label style="display:grid;gap:4px">היקף הזזה<select id="movement-scope"><option value="single">רכיב בודד</option><option value="direct">מחוברים ישירות</option><option value="all">כל המערכת</option></select></label>' +
-        '<label style="display:grid;gap:4px">היקף סיבוב<select id="rotation-scope"><option value="single">רכיב בודד</option><option value="direct">מחוברים ישירות</option><option value="all">כל המערכת</option></select></label>' +
+      '<div class="manual-dock-header">' +
+        '<button type="button" id="manual-dock-toggle" aria-expanded="false" aria-controls="manual-dock-content" aria-label="פתח או צמצם את לוח השליטה">' +
+          '<span class="manual-dock-grip" aria-hidden="true"></span>' +
+          '<span class="manual-dock-heading"><strong>שליטה ידנית</strong><span id="manual-selected-name">רכיב נבחר</span></span>' +
+          '<span class="manual-dock-chevron" aria-hidden="true">⌃</span>' +
+        '</button>' +
+        '<button type="button" class="manual-dock-quick" data-dock-quick="move">הזזה</button>' +
+        '<button type="button" class="manual-dock-quick" data-dock-quick="rotate">סיבוב</button>' +
       '</div>' +
-      '<div class="manual-dock-layout">' +
-        '<div class="manual-dock-left">' +
-          '<strong>הזזה</strong><div class="manual-dpad">' +
-            '<button type="button" data-move="z-" aria-label="קדימה">▲</button>' +
-            '<button type="button" data-move="x-" aria-label="שמאלה">◀</button>' +
-            '' +
-            '<button type="button" data-move="x+" aria-label="ימינה">▶</button>' +
-            '<button type="button" data-move="z+" aria-label="אחורה">▼</button>' +
-          '</div>' +
-          '<small id="body-drag-hint">גרור את גוף הרכיב להזזה</small>' +
-          '<div class="manual-scale"><strong>גודל</strong><button type="button" data-scale="down" aria-label="הקטן">−</button><input id="manual-scale-range" type="range" min="25" max="300" value="100"><button type="button" data-scale="up" aria-label="הגדל">+</button><output id="manual-scale-value">100%</output></div>' +
+      '<div id="manual-dock-content">' +
+        '<div class="manual-dock-tabs" role="tablist" aria-label="מדורי שליטה">' +
+          '<button type="button" role="tab" data-dock-tab="move" aria-selected="true">הזזה</button>' +
+          '<button type="button" role="tab" data-dock-tab="rotate" aria-selected="false">סיבוב</button>' +
+          '<button type="button" role="tab" data-dock-tab="size" aria-selected="false">גודל</button>' +
+          '<button type="button" role="tab" data-dock-tab="connections" aria-selected="false">חיבורים</button>' +
+          '<button type="button" role="tab" data-dock-tab="options" aria-selected="false">אפשרויות</button>' +
         '</div>' +
-        '<div class="manual-dock-right">' +
-          '<div class="manual-control-group" id="rotation-controls"><strong>סיבוב ובחירת זווית</strong>' +
-            '<div class="manual-button-row rotation-step-row"><button type="button" data-rotate="-15" aria-label="סובב מינוס 15 מעלות">↶ 15°−</button><button type="button" data-rotate="-5" aria-label="סובב מינוס 5 מעלות">5°−</button><button type="button" data-rotate="5" aria-label="סובב פלוס 5 מעלות">5°+</button><button type="button" data-rotate="15" aria-label="סובב פלוס 15 מעלות">15°+ ↷</button></div>' +
-            '<div class="pipe-control-row rotation-angle-row"><label for="rotation-angle-range">זווית</label><button type="button" data-rotate="-5" aria-label="הקטן זווית">−</button><input id="rotation-angle-range" type="range" min="-180" max="180" step="5" value="0"><button type="button" data-rotate="5" aria-label="הגדל זווית">+</button><output id="rotation-angle-value">0°</output></div>' +
-            '<div class="manual-button-row rotation-preset-row"><button type="button" data-rotate-preset="0">0°</button><button type="button" data-rotate-preset="45">45°</button><button type="button" data-rotate-preset="90">90°</button><button type="button" data-rotate-preset="180">180°</button></div>' +
-            '<small id="rotation-note"></small></div>' +
-          '<div class="manual-control-group"><strong>הרמה / הנמכה של כל הרכיב</strong><div class="manual-button-row"><button type="button" data-lift="1">⬆ הרם</button><button type="button" data-lift="-1">⬇ הורד</button></div></div>' +
-          '<div class="manual-control-group"><strong>ממד הגובה (מידע בלבד)</strong><div class="manual-button-row"><output id="manual-height-value">0.00</output><span>לשינוי ממד השתמש במאפייני הרכיב</span></div></div>' +
-          '<div class="manual-control-group"><strong>דיוק תנועה</strong><div class="manual-button-row manual-precision"><button type="button" data-step="0.01">1 ס"מ</button><button type="button" data-step="0.05" aria-pressed="true">5 ס"מ</button><button type="button" data-step="0.1">10 ס"מ</button><button type="button" data-step="0.25">25 ס"מ</button><button type="button" data-step="0.5">50 ס"מ</button><button type="button" data-step="1">1 מטר</button></div></div>' +
-          '<p id="manual-dock-status" role="status">בחר רכיב כדי להתחיל לערוך.</p>' +
+        '<div class="manual-dock-panels">' +
+          '<section class="manual-dock-panel" data-dock-panel="move" role="tabpanel">' +
+            '<div class="manual-dpad">' +
+              '<button type="button" data-move="z-" aria-label="קדימה">▲</button>' +
+              '<button type="button" data-move="x-" aria-label="שמאלה">◀</button>' +
+              '<button type="button" data-move="x+" aria-label="ימינה">▶</button>' +
+              '<button type="button" data-move="z+" aria-label="אחורה">▼</button>' +
+            '</div>' +
+            '<small id="body-drag-hint">אפשר גם לגרור את גוף הרכיב להזזה</small>' +
+            '<div class="manual-control-group"><strong>דיוק תנועה</strong><div class="manual-button-row manual-precision"><button type="button" data-step="0.01">1 ס"מ</button><button type="button" data-step="0.05" aria-pressed="true">5 ס"מ</button><button type="button" data-step="0.1">10 ס"מ</button><button type="button" data-step="0.25">25 ס"מ</button><button type="button" data-step="0.5">50 ס"מ</button><button type="button" data-step="1">1 מטר</button></div></div>' +
+            '<label class="manual-scope-label">היקף הזזה<select id="movement-scope"><option value="single">רכיב בודד</option><option value="direct">מחוברים ישירות</option><option value="all">כל המערכת</option></select></label>' +
+          '</section>' +
+          '<section class="manual-dock-panel" data-dock-panel="rotate" role="tabpanel" hidden>' +
+            '<div class="manual-control-group" id="rotation-controls"><strong>סיבוב ובחירת זווית</strong>' +
+              '<div class="manual-button-row rotation-step-row"><button type="button" data-rotate="-15" aria-label="סובב מינוס 15 מעלות">↶ 15°−</button><button type="button" data-rotate="-5" aria-label="סובב מינוס 5 מעלות">5°−</button><button type="button" data-rotate="5" aria-label="סובב פלוס 5 מעלות">5°+</button><button type="button" data-rotate="15" aria-label="סובב פלוס 15 מעלות">15°+ ↷</button></div>' +
+              '<div class="pipe-control-row rotation-angle-row"><label for="rotation-angle-range">זווית</label><button type="button" data-rotate="-5" aria-label="הקטן זווית">−</button><input id="rotation-angle-range" type="range" min="-180" max="180" step="5" value="0"><button type="button" data-rotate="5" aria-label="הגדל זווית">+</button><output id="rotation-angle-value">0°</output></div>' +
+              '<div class="manual-button-row rotation-preset-row"><button type="button" data-rotate-preset="0">0°</button><button type="button" data-rotate-preset="45">45°</button><button type="button" data-rotate-preset="90">90°</button><button type="button" data-rotate-preset="180">180°</button></div>' +
+              '<small id="rotation-note"></small></div>' +
+            '<label class="manual-scope-label">היקף סיבוב<select id="rotation-scope"><option value="single">רכיב בודד</option><option value="direct">מחוברים ישירות</option><option value="all">כל המערכת</option></select></label>' +
+            '<div class="manual-control-group"><strong>מערכת צירים</strong><div class="manual-transform-space" aria-label="מערכת צירים"><button type="button" data-transform-space="local" aria-pressed="true">מקומי</button><button type="button" data-transform-space="global" aria-pressed="false">גלובלי</button></div></div>' +
+          '</section>' +
+          '<section class="manual-dock-panel" data-dock-panel="size" role="tabpanel" hidden>' +
+            '<div id="pipe-controls" hidden>' +
+              '<strong>בקרת צינור</strong>' +
+              '<div class="pipe-control-row"><label for="pipe-length-range">אורך</label><button type="button" data-pipe-step="length:-0.1" aria-label="קצר">−</button><input id="pipe-length-range" type="range" min="0.4" max="6" step="0.05" value="2"><button type="button" data-pipe-step="length:0.1" aria-label="הארך">+</button><output id="pipe-length-value">2.00 מ׳</output></div>' +
+              '<div class="pipe-control-row"><label for="pipe-diameter-range">קוטר</label><button type="button" data-pipe-step="diameter:-0.02" aria-label="הקטן קוטר">−</button><input id="pipe-diameter-range" type="range" min="0.1" max="0.8" step="0.01" value="0.26"><button type="button" data-pipe-step="diameter:0.02" aria-label="הגדל קוטר">+</button><output id="pipe-diameter-value">0.26 מ׳</output></div>' +
+              '<small id="pipe-controls-note">אפשר גם לגרור את קצה הצינור עצמו. בחיבור לנקודה קטנה או גדולה יותר, זווית וקוטר הצינור יותאמו — בלי רכיב מתאם.</small>' +
+            '</div>' +
+            '<div class="manual-scale"><strong>גודל כללי</strong><button type="button" data-scale="down" aria-label="הקטן">−</button><input id="manual-scale-range" type="range" min="25" max="300" value="100"><button type="button" data-scale="up" aria-label="הגדל">+</button><output id="manual-scale-value">100%</output></div>' +
+            '<div class="manual-control-group"><strong>הרמה / הנמכה של כל הרכיב</strong><div class="manual-button-row"><button type="button" data-lift="1">⬆ הרם</button><button type="button" data-lift="-1">⬇ הורד</button></div></div>' +
+            '<div class="manual-control-group"><strong>ממד הגובה (מידע בלבד)</strong><div class="manual-button-row"><output id="manual-height-value">0.00</output><span>לשינוי ממד השתמש במאפייני הרכיב</span></div></div>' +
+          '</section>' +
+          '<section class="manual-dock-panel" data-dock-panel="connections" role="tabpanel" hidden></section>' +
+          '<section class="manual-dock-panel" data-dock-panel="options" role="tabpanel" hidden>' +
+            '<div class="manual-options-actions">' +
+              '<button type="button" id="snap-toggle" aria-pressed="true">הצמדה פעילה</button>' +
+              '<button type="button" id="isolation-toggle" aria-pressed="false">מצב בידוד</button>' +
+              '<button type="button" id="duplicate-selected-component">שכפל רכיב</button>' +
+              '<button type="button" id="delete-selected-component" class="manual-delete-button">מחק רכיב נבחר</button>' +
+            '</div>' +
+            '<div id="touch-options">' +
+              '<strong>אפשרויות מגע (לבדיקה)</strong>' +
+              '<small>הפעל או כבה כל אפשרות, נסה אותה, ובהמשך תחליט מה נשאר קבוע. הבחירה נשמרת במכשיר.</small>' +
+              '<div class="touch-options-grid">' +
+                '<button type="button" data-touch-option="sliders" aria-pressed="true"><span class="touch-option-name">2 · מחווני זווית/אורך/קוטר</span><span class="touch-option-state">פעיל</span></button>' +
+                '<button type="button" data-touch-option="pipeEnd" aria-pressed="true"><span class="touch-option-name">3 · גרירת קצה הצינור</span><span class="touch-option-state">פעיל</span></button>' +
+                '<button type="button" data-touch-option="radial" aria-pressed="true"><span class="touch-option-name">4 · תפריט רדיאלי בלחיצה ארוכה</span><span class="touch-option-state">פעיל</span></button>' +
+                '<button type="button" data-touch-option="isolation" aria-pressed="true"><span class="touch-option-name">5 · מצב בידוד</span><span class="touch-option-state">פעיל</span></button>' +
+              '</div>' +
+            '</div>' +
+          '</section>' +
         '</div>' +
-      '</div>' +
-      '<div id="pipe-controls" hidden>' +
-        '<strong>בקרת צינור</strong>' +
-        '<div class="pipe-control-row"><label for="pipe-length-range">אורך</label><button type="button" data-pipe-step="length:-0.1" aria-label="קצר">−</button><input id="pipe-length-range" type="range" min="0.4" max="6" step="0.05" value="2"><button type="button" data-pipe-step="length:0.1" aria-label="הארך">+</button><output id="pipe-length-value">2.00 מ׳</output></div>' +
-        '<div class="pipe-control-row"><label for="pipe-diameter-range">קוטר</label><button type="button" data-pipe-step="diameter:-0.02" aria-label="הקטן קוטר">−</button><input id="pipe-diameter-range" type="range" min="0.1" max="0.8" step="0.01" value="0.26"><button type="button" data-pipe-step="diameter:0.02" aria-label="הגדל קוטר">+</button><output id="pipe-diameter-value">0.26 מ׳</output></div>' +
-        '<small id="pipe-controls-note">אפשר גם לגרור את קצה הצינור עצמו. בחיבור לנקודה קטנה או גדולה יותר, זווית וקוטר הצינור יותאמו — בלי רכיב מתאם.</small>' +
-      '</div>' +
-      '<div id="touch-options">' +
-        '<strong>אפשרויות מגע (לבדיקה)</strong>' +
-        '<small>הפעל או כבה כל אפשרות, נסה אותה, ובהמשך תחליט מה נשאר קבוע. הבחירה נשמרת במכשיר.</small>' +
-        '<div class="touch-options-grid">' +
-          '<button type="button" data-touch-option="sliders" aria-pressed="true"><span class="touch-option-name">2 · מחווני זווית/אורך/קוטר</span><span class="touch-option-state">פעיל</span></button>' +
-          '<button type="button" data-touch-option="pipeEnd" aria-pressed="true"><span class="touch-option-name">3 · גרירת קצה הצינור</span><span class="touch-option-state">פעיל</span></button>' +
-          '<button type="button" data-touch-option="radial" aria-pressed="true"><span class="touch-option-name">4 · תפריט רדיאלי בלחיצה ארוכה</span><span class="touch-option-state">פעיל</span></button>' +
-          '<button type="button" data-touch-option="isolation" aria-pressed="true"><span class="touch-option-name">5 · מצב בידוד</span><span class="touch-option-state">פעיל</span></button>' +
-        '</div>' +
+        '<p id="manual-dock-status" role="status">בחר רכיב כדי להתחיל לערוך.</p>' +
       '</div>';
-    controlDock.classList.add("is-collapsed");
+    // Bottom-sheet state: collapsed slim bar by default; open/tab remembered
+    // for this session only, so a fresh visit starts unobstructed.
     const manualDockToggle = controlDock.querySelector("#manual-dock-toggle");
+    const dockTabButtons = Array.from(controlDock.querySelectorAll("[data-dock-tab]"));
+    const dockPanels = Array.from(controlDock.querySelectorAll("[data-dock-panel]"));
+    let dockTab = "move";
+    function saveDockState() {
+      try {
+        window.sessionStorage.setItem("simulation-lab-dock", JSON.stringify({
+          open: !controlDock.classList.contains("is-collapsed"), tab: dockTab
+        }));
+      } catch (error) { /* session storage unavailable */ }
+    }
+    function setDockOpen(open) {
+      controlDock.classList.toggle("is-collapsed", !open);
+      manualDockToggle.setAttribute("aria-expanded", String(open));
+      saveDockState();
+    }
+    function setDockTab(tab, open) {
+      if (!dockPanels.some(function (panel) { return panel.getAttribute("data-dock-panel") === tab; })) tab = "move";
+      dockTab = tab;
+      dockTabButtons.forEach(function (button) {
+        button.setAttribute("aria-selected", String(button.getAttribute("data-dock-tab") === tab));
+      });
+      dockPanels.forEach(function (panel) {
+        panel.hidden = panel.getAttribute("data-dock-panel") !== tab;
+      });
+      if (open) setDockOpen(true); else saveDockState();
+    }
+    controlDock.classList.add("is-collapsed");
+    try {
+      const savedDock = JSON.parse(window.sessionStorage.getItem("simulation-lab-dock") || "null");
+      if (savedDock && typeof savedDock === "object") {
+        setDockTab(savedDock.tab || "move", false);
+        if (savedDock.open) setDockOpen(true);
+      }
+    } catch (error) { /* keep collapsed default */ }
+    let dockSwipeHandledAt = 0;
     manualDockToggle.addEventListener("click", function () {
-      const collapsed = controlDock.classList.toggle("is-collapsed");
-      manualDockToggle.textContent = collapsed ? "פתח שליטה" : "צמצם";
-      manualDockToggle.setAttribute("aria-expanded", String(!collapsed));
+      if (Date.now() - dockSwipeHandledAt < 350) return; // swipe already handled it
+      setDockOpen(controlDock.classList.contains("is-collapsed"));
+    });
+    dockTabButtons.forEach(function (button) {
+      button.addEventListener("click", function () { setDockTab(button.getAttribute("data-dock-tab"), true); });
+    });
+    controlDock.querySelectorAll("[data-dock-quick]").forEach(function (button) {
+      button.addEventListener("click", function () { setDockTab(button.getAttribute("data-dock-quick"), true); });
+    });
+    // Swipe up on the header opens, swipe down collapses.
+    let dockSwipeStartY = null;
+    const dockHeader = controlDock.querySelector(".manual-dock-header");
+    dockHeader.addEventListener("pointerdown", function (event) { dockSwipeStartY = event.clientY; });
+    dockHeader.addEventListener("pointerup", function (event) {
+      if (dockSwipeStartY === null) return;
+      const delta = event.clientY - dockSwipeStartY;
+      dockSwipeStartY = null;
+      if (delta > 32) { dockSwipeHandledAt = Date.now(); setDockOpen(false); }
+      else if (delta < -32) { dockSwipeHandledAt = Date.now(); setDockOpen(true); }
     });
     workspace.appendChild(controlDock);
     const connectionManager = document.createElement("section");
     connectionManager.id = "selected-component-connections";
     connectionManager.dir = "rtl";
-    connectionManager.style.cssText = "display:grid;gap:6px;margin-top:8px;padding:9px;border:1px solid #3b4b5d;border-radius:10px;background:rgba(20,30,40,.82);";
-    connectionManager.innerHTML = '<strong>חיבורים של הרכיב</strong><button type="button" id="reconnect-selected-component" style="padding:9px;border:1px solid #438cbd;border-radius:8px;background:#18364a;color:#fff">חבר לנקודה פנויה</button><div id="reconnect-options" style="display:grid;gap:6px"></div><div id="selected-connections-list" style="display:grid;gap:6px"></div><small>בחיבור מחדש של קצה בודד, הרכיב אינו זז והחיבור הקיים נשמר.</small>';
-    controlDock.appendChild(connectionManager);
-    controlDock.querySelector('#manual-dock-content').appendChild(controlDock.querySelector('.manual-dock-actions'));
-    controlDock.querySelector('#manual-dock-content').appendChild(controlDock.querySelector('#movement-scope').parentElement.parentElement);
-    controlDock.querySelector('#manual-dock-content').appendChild(controlDock.querySelector('.manual-dock-layout'));
-    controlDock.querySelector('#manual-dock-content').appendChild(connectionManager);
-    controlDock.querySelector('#manual-dock-content').appendChild(controlDock.querySelector('#touch-options'));
+    connectionManager.innerHTML = '<strong>חיבורים של הרכיב</strong><button type="button" id="reconnect-selected-component">חבר לנקודה פנויה</button><div id="reconnect-options"></div><div id="selected-connections-list"></div><small>בחיבור מחדש של קצה בודד, הרכיב אינו זז והחיבור הקיים נשמר.</small>';
+    controlDock.querySelector('[data-dock-panel="connections"]').appendChild(connectionManager);
     const selectedConnectionsList = connectionManager.querySelector("#selected-connections-list");
     const reconnectOptions = connectionManager.querySelector("#reconnect-options");
     const reconnectButton = connectionManager.querySelector("#reconnect-selected-component");
@@ -1746,11 +1817,13 @@
     });
 
     // ---- Fault 2 (idea 4): long-press radial menu ----
-    function openDockToControl(input) {
+    function openDockToControl(input, tab) {
       controlDock.hidden = false;
-      controlDock.classList.remove("is-collapsed");
-      manualDockToggle.textContent = "צמצם";
-      manualDockToggle.setAttribute("aria-expanded", "true");
+      if (!tab && input) {
+        const panel = input.closest ? input.closest("[data-dock-panel]") : null;
+        tab = panel ? panel.getAttribute("data-dock-panel") : "move";
+      }
+      setDockTab(tab || "move", true);
       if (input) {
         input.scrollIntoView({ block: "nearest" });
         try { input.focus({ preventScroll: true }); } catch (error) { input.focus(); }
@@ -1776,6 +1849,8 @@
       persistNow();
       refreshComponentManager();
     }
+    controlDock.querySelector("#duplicate-selected-component")
+      .addEventListener("click", duplicateSelectedComponent);
     function closeRadialMenu() {
       if (radialMenu) radialMenu.hidden = true;
       if (!dragState) window.__simulationComponentDragging = false;
@@ -1784,15 +1859,15 @@
       closeRadialMenu();
       if (!selected) return;
       if (action === "rotate") {
-        openDockToControl(rotationAngleRange);
+        openDockToControl(rotationAngleRange, "rotate");
         dockStatus.textContent = "סיבוב: גרור את מחוון הזווית, השתמש בכפתורי הצעד או בחר זווית קבועה.";
       } else if (action === "length") {
-        openDockToControl(isPipeSelected() && touchOptions.sliders ? pipeLengthRange : scaleRange);
+        openDockToControl(isPipeSelected() && touchOptions.sliders ? pipeLengthRange : scaleRange, "size");
         dockStatus.textContent = isPipeSelected() && touchOptions.sliders
           ? "הארכת צינור: מחוון האורך, או גרירת קצה הצינור עצמו."
           : "שינוי גודל: השתמש במחוון הגודל בלוח השליטה.";
       } else if (action === "diameter") {
-        openDockToControl(isPipeSelected() && touchOptions.sliders ? pipeDiameterRange : scaleRange);
+        openDockToControl(isPipeSelected() && touchOptions.sliders ? pipeDiameterRange : scaleRange, "size");
         dockStatus.textContent = isPipeSelected() && touchOptions.sliders
           ? "קוטר צינור: גרור את מחוון הקוטר."
           : "שינוי גודל: השתמש במחוון הגודל בלוח השליטה.";

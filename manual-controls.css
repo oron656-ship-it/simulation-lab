@@ -517,3 +517,145 @@
 #rotation-controls button:disabled, #rotation-controls input:disabled { opacity:.45; }
 #rotation-note { display:block; color:#f0c9a8; font-size:11px; line-height:1.45; }
 #rotation-note:empty { display:none; }
+
+/* ==== v31: bottom-sheet manual dock with tabs ============================
+   Replaces the tall side panel (clipped by the Dynamic Island in
+   landscape). The dock sits above the bottom nav (#workspace already ends
+   above it), centred, inside the safe areas on both sides. Only the tab
+   panel scrolls; header, tabs and status stay fixed. */
+#workspace #manual-control-dock {
+  position: absolute !important;
+  z-index: 70 !important;
+  top: auto !important;
+  left: calc(env(safe-area-inset-left, 0px) + 10px) !important;
+  right: calc(env(safe-area-inset-right, 0px) + 10px) !important;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 10px) !important;
+  width: auto !important;
+  max-width: 720px !important;
+  margin-inline: auto !important;
+  max-height: 55dvh !important;
+  height: auto !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column;
+  padding: 0 !important;
+  border-radius: 18px !important;
+  transition: max-height .22s ease;
+}
+#workspace #manual-control-dock[hidden] { display: none !important; }
+@media (orientation: landscape) {
+  #workspace #manual-control-dock { max-height: 46dvh !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #workspace #manual-control-dock { transition: none !important; }
+}
+/* Header: slim always-visible bar (name + quick tabs + chevron). */
+#manual-control-dock .manual-dock-header {
+  flex: 0 0 auto; display: flex; align-items: stretch; gap: 8px;
+  padding: 8px 10px; touch-action: pan-y;
+}
+#manual-control-dock #manual-dock-toggle {
+  flex: 1 1 auto; min-width: 0; min-height: 48px !important;
+  display: flex; align-items: center; gap: 10px;
+  padding: 6px 12px !important; text-align: right;
+  background: transparent !important; border-color: transparent !important;
+}
+#manual-control-dock .manual-dock-grip {
+  flex: 0 0 auto; width: 34px; height: 5px; border-radius: 999px;
+  background: #5b7189;
+}
+#manual-control-dock .manual-dock-heading {
+  flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px;
+}
+#manual-control-dock .manual-dock-heading strong { font-size: 15px; line-height: 1.2; }
+#manual-control-dock #manual-selected-name {
+  font-size: 12px; color: #aebed0; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+#manual-control-dock .manual-dock-chevron {
+  flex: 0 0 auto; font-size: 20px; line-height: 1; color: #9fc6ee;
+  transition: transform .22s ease;
+}
+#manual-control-dock:not(.is-collapsed) .manual-dock-chevron { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  #manual-control-dock .manual-dock-chevron { transition: none !important; }
+}
+#manual-control-dock .manual-dock-quick {
+  flex: 0 0 auto; min-width: 72px; min-height: 48px !important;
+  font-size: 15px !important; font-weight: 700;
+}
+#manual-control-dock:not(.is-collapsed) .manual-dock-quick { display: none !important; }
+#manual-control-dock.is-collapsed #manual-dock-content { display: none !important; }
+/* Content: fixed tabs + scrolling panel + fixed status line. */
+#manual-control-dock #manual-dock-content {
+  flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column;
+  border-top: 1px solid #2c4258;
+}
+#manual-control-dock .manual-dock-tabs {
+  flex: 0 0 auto; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px;
+  padding: 8px 10px 0;
+}
+#manual-control-dock .manual-dock-tabs button {
+  min-height: 46px !important; padding: 6px 2px !important;
+  font-size: 14px !important; font-weight: 700; white-space: nowrap;
+}
+#manual-control-dock .manual-dock-tabs button[aria-selected="true"] {
+  border-color: #249cff !important; background: #174d7d !important;
+}
+#manual-control-dock .manual-dock-panels {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  touch-action: pan-y; padding: 10px;
+}
+#manual-control-dock .manual-dock-panel[hidden] { display: none !important; }
+#manual-control-dock #manual-dock-status {
+  flex: 0 0 auto; margin: 0 !important; padding: 7px 12px 10px;
+  border-top: 1px solid #22344a; font-size: 12px;
+}
+/* Large touch targets everywhere inside the dock. */
+#manual-control-dock button { min-height: 44px; }
+#manual-control-dock select {
+  min-height: 44px; width: 100%; margin-top: 4px; padding: 8px;
+  border: 1px solid #3a5068; border-radius: 10px;
+  background: #172332; color: #f3f7fb; font: inherit; font-size: 15px;
+}
+#manual-control-dock .manual-scope-label { display: block; margin-top: 10px; font-size: 13px; }
+#manual-control-dock .manual-dpad {
+  grid-template-columns: repeat(3, minmax(56px, 84px)) !important;
+  grid-template-rows: repeat(3, 52px) !important;
+  gap: 6px !important; justify-content: center;
+}
+#manual-control-dock .manual-dpad button { font-size: 20px !important; }
+#manual-control-dock .manual-button-row { gap: 6px; }
+#manual-control-dock .manual-button-row button { min-height: 46px !important; font-size: 14px; }
+#manual-control-dock .manual-precision button { font-size: 13px !important; }
+#manual-control-dock .manual-transform-space { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#manual-control-dock .manual-transform-space button { min-height: 46px !important; font-size: 14px; }
+#manual-control-dock .manual-scale { margin-top: 4px !important; }
+#manual-control-dock .manual-scale button { min-width: 48px; min-height: 48px !important; font-size: 18px !important; }
+#manual-control-dock .manual-scale input { min-height: 44px; }
+#manual-control-dock .pipe-control-row { grid-template-columns: 44px 48px 1fr 48px 66px; }
+#manual-control-dock .pipe-control-row button { min-height: 48px !important; }
+#manual-control-dock #pipe-controls { margin-top: 0; padding-top: 0; border-top: none; margin-bottom: 12px; }
+/* Connections tab */
+#manual-control-dock #selected-component-connections { display: grid; gap: 8px; }
+#manual-control-dock #reconnect-selected-component {
+  min-height: 48px; font-size: 15px; font-weight: 700;
+  border-color: #438cbd !important; background: #18364a !important;
+}
+#manual-control-dock #reconnect-options,
+#manual-control-dock #selected-connections-list { display: grid; gap: 6px; }
+#manual-control-dock #selected-connections-list button,
+#manual-control-dock #reconnect-options button { min-height: 46px; text-align: right; }
+/* Options tab: snap/isolation/duplicate/delete + touch toggles.
+   Delete is a normal-sized button here, not a giant red bar. */
+#manual-control-dock .manual-options-actions {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 4px;
+}
+#manual-control-dock .manual-options-actions button { min-height: 50px !important; font-size: 14px !important; font-weight: 700; }
+#manual-control-dock .manual-delete-button {
+  width: auto !important; min-height: 50px !important;
+  border: 1px solid #d45b63 !important; background: #7b252d !important;
+}
+#manual-control-dock #touch-options { margin-top: 12px; }
