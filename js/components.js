@@ -57,13 +57,13 @@
           accent, direction.x * 0.84, 1.02, direction.z * 0.84);
         flange.rotation.set(port.rx || 0, 0, port.rz || 0);
         const bore = part(new THREE.CylinderGeometry(0.075, 0.075, 0.012, 24),
-          dark, direction.x * 0.882, 1.02, direction.z * 0.882);
+          dark, direction.x * 0.8715, 1.02, direction.z * 0.8715);
         bore.rotation.set(port.rx || 0, 0, port.rz || 0);
       });
       // Bottom outlet extends visibly below the tank base and support frame.
       part(new THREE.CylinderGeometry(0.105, 0.105, 0.34, 24), metal, 0, 0.25, 0);
       part(new THREE.CylinderGeometry(0.17, 0.17, 0.075, 24), accent, 0, 0.065, 0);
-      part(new THREE.CylinderGeometry(0.075, 0.075, 0.012, 24), dark, 0, 0.022, 0);
+      part(new THREE.CylinderGeometry(0.075, 0.075, 0.012, 24), dark, 0, 0.0335, 0);
       group.userData.dimensions = { diameter: 1.24, height: 2.18, unit: "m" };
     } else if (type === "pipe") {
       part(new THREE.CylinderGeometry(0.13, 0.13, 2, 24), metal, 0, 0.18, 0).rotation.z = Math.PI / 2;
@@ -76,13 +76,23 @@
       part(new THREE.SphereGeometry(0.29, 24, 16), accent, 0, 0.18, 0);
       part(new THREE.CylinderGeometry(0.045, 0.045, 0.55, 12), metal, 0, 0.62, 0);
       part(new THREE.TorusGeometry(0.22, 0.035, 10, 28), accent, 0, 0.92, 0);
-      group.userData.dimensions = { length: 0.72, nominalDiameter: 0.32, unit: "m" };
+      // End flanges: outer faces at x=+-0.40, exactly where the ports sit,
+      // so a snapped pipe flange meets them face-to-face (no floating gap).
+      [-0.365, 0.365].forEach(function (x) {
+        part(new THREE.CylinderGeometry(0.24, 0.24, 0.07, 24), accent, x, 0.18, 0).rotation.z = Math.PI / 2;
+      });
+      group.userData.dimensions = { length: 0.8, nominalDiameter: 0.32, unit: "m" };
     } else if (type === "pump") {
       part(new THREE.CylinderGeometry(0.42, 0.42, 0.62, 32), accent, 0, 0.35, 0);
       part(new THREE.CylinderGeometry(0.22, 0.22, 0.34, 24), metal, 0.48, 0.35, 0).rotation.z = Math.PI / 2;
       part(new THREE.BoxGeometry(0.72, 0.5, 0.62), dark, -0.62, 0.35, 0);
       part(new THREE.CylinderGeometry(0.12, 0.12, 0.28, 20), metal, -0.62, 0.72, 0);
-      group.userData.dimensions = { length: 1.55, width: 0.84, height: 0.9, unit: "m" };
+      // Suction neck + flange on the motor side and a discharge flange on
+      // the volute outlet; outer faces at x=-1.13 and x=0.72 = the ports.
+      part(new THREE.CylinderGeometry(0.13, 0.13, 0.08, 20), metal, -1.02, 0.35, 0).rotation.z = Math.PI / 2;
+      part(new THREE.CylinderGeometry(0.24, 0.24, 0.07, 24), accent, -1.095, 0.35, 0).rotation.z = Math.PI / 2;
+      part(new THREE.CylinderGeometry(0.24, 0.24, 0.07, 24), accent, 0.685, 0.35, 0).rotation.z = Math.PI / 2;
+      group.userData.dimensions = { length: 1.85, width: 0.84, height: 0.9, unit: "m" };
     }
 
     // Move each component geometry so its lowest point is at local Y=0.
@@ -103,11 +113,11 @@
         { x: -0.8775, y: 1.02, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" },
         { x: 0, y: 1.02, z: 0.8775, dx: 0, dy: 0, dz: 1, kind: "fluid" },
         { x: 0, y: 1.02, z: -0.8775, dx: 0, dy: 0, dz: -1, kind: "fluid" },
-        { x: 0, y: 0.022, z: 0, dx: 0, dy: -1, dz: 0, kind: "fluid" }
+        { x: 0, y: 0.0275, z: 0, dx: 0, dy: -1, dz: 0, kind: "fluid" }
       ],
       pipe: [{ x: -1.0, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 1.0, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }],
       valve: [{ x: -0.4, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 0.4, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }],
-      pump: [{ x: -1.05, y: 0.35, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 0.82, y: 0.35, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }]
+      pump: [{ x: -1.13, y: 0.35, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 0.72, y: 0.35, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }]
     };
     group.userData.snapPoints = (snapPoints[type] || []).map(function (point) {
       return Object.assign({}, point, { y: point.y - floorOffset });
@@ -572,7 +582,7 @@
             rotationScopeSelect.value = rotationScope;
           }
           if (Number.isFinite(data.editor.manualStep) && data.editor.manualStep > 0) {
-            manualStep = Math.max(0.25, data.editor.manualStep);
+            manualStep = Math.min(1, Math.max(0.01, data.editor.manualStep));
             controlDock.querySelectorAll("[data-step]").forEach(function (button) {
               button.setAttribute("aria-pressed", String(Number(button.dataset.step) === manualStep));
             });
@@ -611,11 +621,12 @@
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState === "hidden") persistNow();
     });
-    const SNAP_GRID = 0.25;
     function isSnapEnabled(object) {
       return !!object && object.userData.snapEnabled !== false;
     }
-    const SNAP_DISTANCE = 0.85;
+    // Magnet radius: releasing within this distance of a free port pulls
+    // the component into exact face-to-face alignment automatically.
+    const SNAP_DISTANCE = 1.1;
     const activeAxes = new Set(["x", "y", "z"]);
     const manualStatus = properties.querySelector("#manual-transform-status");
     let gizmo = null;
@@ -624,6 +635,9 @@
     // Fault 2 touch manipulation state.
     const pipeEndHandles = [];
     let bodyDragProxy = null;
+    let selectedGhost = null;
+    let selectedGhostEntries = [];
+    let lastSelectionTap = null;
     let isolationOn = false;
     const isolationSavedMaterials = new Map();
     let radialMenu = null;
@@ -680,7 +694,7 @@
             '<small id="rotation-note"></small></div>' +
           '<div class="manual-control-group"><strong>הרמה / הנמכה של כל הרכיב</strong><div class="manual-button-row"><button type="button" data-lift="1">⬆ הרם</button><button type="button" data-lift="-1">⬇ הורד</button></div></div>' +
           '<div class="manual-control-group"><strong>ממד הגובה (מידע בלבד)</strong><div class="manual-button-row"><output id="manual-height-value">0.00</output><span>לשינוי ממד השתמש במאפייני הרכיב</span></div></div>' +
-          '<div class="manual-control-group"><strong>דיוק תנועה</strong><div class="manual-button-row manual-precision"><button type="button" data-step="0.25" aria-pressed="true">25 ס"מ</button><button type="button" data-step="0.5">50 ס"מ</button><button type="button" data-step="1">1 מטר</button></div></div>' +
+          '<div class="manual-control-group"><strong>דיוק תנועה</strong><div class="manual-button-row manual-precision"><button type="button" data-step="0.01">1 ס"מ</button><button type="button" data-step="0.05" aria-pressed="true">5 ס"מ</button><button type="button" data-step="0.1">10 ס"מ</button><button type="button" data-step="0.25">25 ס"מ</button><button type="button" data-step="0.5">50 ס"מ</button><button type="button" data-step="1">1 מטר</button></div></div>' +
           '<p id="manual-dock-status" role="status">בחר רכיב כדי להתחיל לערוך.</p>' +
         '</div>' +
       '</div>' +
@@ -723,7 +737,7 @@
     const reconnectOptions = connectionManager.querySelector("#reconnect-options");
     const reconnectButton = connectionManager.querySelector("#reconnect-selected-component");
     deleteButton = controlDock.querySelector("#delete-selected-component");
-    let manualStep = 0.25;
+    let manualStep = 0.05;
     let movementScope = "single";
     let rotationScope = "single";
     const movementScopeSelect = controlDock.querySelector("#movement-scope");
@@ -775,7 +789,7 @@
       const enabled = isSnapEnabled(selected);
       snapToggle.setAttribute("aria-pressed", String(enabled));
       snapToggle.textContent = enabled ? "הצמדה פעילה" : "הצמדה כבויה";
-      dockStatus.textContent = enabled ? "הצמדה לרשת ולנקודות חיבור הופעלה לרכיב הנבחר." : "הצמדה כבויה לרכיב הנבחר; תנועה חופשית.";
+      dockStatus.textContent = enabled ? "הצמדה לנקודות חיבור הופעלה לרכיב הנבחר." : "הצמדה כבויה לרכיב הנבחר; תנועה חופשית.";
       scheduleSave();
     });
 
@@ -793,11 +807,11 @@
       const targetName = match.candidate.userData.displayName || "רכיב";
       if (!window.confirm("לחבר את " + (selected.userData.displayName || "הרכיב") + " אל " + targetName + "?")) return;
       const initialTransform = captureComponentTransform(selected);
-      if (!window.SimulationConnectors.alignToMatch(selected, match, THREE)) {
-        dockStatus.textContent = "לא ניתן ליישר את הרכיב לנקודת החיבור.";
+      if (!alignFaceToFace(match, true)) {
+        restoreComponentTransform(selected, initialTransform);
+        dockStatus.textContent = "לא ניתן ליצור חיבור אמיתי פנים־אל־פנים בנקודה זו (ייתכן שהרכיב ירד מתחת לרצפה). לא נוצר חיבור.";
         return;
       }
-      enforceFloorClearance(selected);
       if (hasExternalComponentCollision(selected, match.candidate)) {
         restoreComponentTransform(selected, initialTransform);
         dockStatus.textContent = "החיבור בוטל: המסלול יוצר התנגשות ברכיב אחר.";
@@ -844,13 +858,18 @@
         sourceButton.style.cssText = "padding:8px;border:1px solid #438cbd;border-radius:8px;background:#18364a;color:#fff;text-align:right;";
         sourceButton.addEventListener("click", function () {
           reconnectOptions.querySelectorAll("[data-reconnect-target]").forEach(function (node) { node.remove(); });
+          // The component must not move (its other end is connected), so
+          // only an endpoint already touching face-to-face on the same
+          // axis can be registered. Near or angled is not a connection.
           const matches = window.SimulationConnectors.findMatchesForPort(
             selected, sourcePort.id, sceneApi.scene, THREE, 0.15
-          );
+          ).filter(function (match) {
+            return faceToFaceState(selected, match.sourcePort, match.candidate, match.targetPort).ok;
+          });
           if (!matches.length) {
             const note = document.createElement("small");
             note.dataset.reconnectTarget = "true";
-            note.textContent = "לא נמצאה נקודת חיבור תואמת במרחק 15 ס״מ ובכיוון מתאים. הקצה המחובר לא יוזז.";
+            note.textContent = "לא נמצא קצה שצמוד ממש פנים־אל־פנים ובאותו ציר. קרב את הקצה עד מגע מלא של האוגנים ונסה שוב. הקצה המחובר לא יוזז.";
             reconnectOptions.appendChild(note);
             return;
           }
@@ -865,6 +884,11 @@
               const message = "לחבר את הקצה המנותק אל " + targetName +
                 "? הקצה שכבר מחובר יישאר במקומו והצינור לא יזוז.";
               if (!window.confirm(message)) return;
+              if (!faceToFaceState(selected, match.sourcePort, match.candidate, match.targetPort).ok) {
+                dockStatus.textContent = "הקצה כבר אינו צמוד פנים־אל־פנים, ולכן לא נוצר חיבור.";
+                renderReconnectOptions();
+                return;
+              }
               if (!window.SimulationConnectors.registerConnection(selected, match)) {
                 dockStatus.textContent = "החיבור לא נוצר. ייתכן שנקודת החיבור כבר נתפסה.";
                 renderReconnectOptions();
@@ -960,6 +984,10 @@
     // Keep the complete component above the workspace floor after every transform.
     function enforceFloorClearance(object) {
       if (!object) return;
+      // Lifting one side of a connection would open a gap at the flange
+      // faces while the connection stays registered: never do that.
+      // Group moves keep the whole assembly above the floor together.
+      if (isComponentConnected(object)) return;
       object.updateMatrixWorld(true);
       const bounds = new THREE.Box3().setFromObject(object);
       if (Number.isFinite(bounds.min.y) && bounds.min.y < 0) {
@@ -968,49 +996,160 @@
       }
     }
 
-    // Conservative broad-phase collision guard. It may reject some clear arrangements,
-    // but it never reshapes components or silently forces an uncertain connection.
+    // Oriented-box (OBB) collision guard. Axis-aligned boxes around rotated
+    // flanges/pipes are far larger than the parts, so diagonal face-to-face
+    // contact looked like centimetres of overlap and fitting was rejected.
+    // OBBs follow each mesh, and flange faces that merely touch share only
+    // a plane: zero overlap depth, not a collision.
     const COLLISION_OVERLAP_EPSILON = 0.002;
 
-    function getComponentMeshBounds(component) {
-      const bounds = [];
-      if (!component) return bounds;
+    function getComponentMeshObbs(component) {
+      const obbs = [];
+      if (!component) return obbs;
       component.updateMatrixWorld(true);
       component.traverse(function (node) {
         if (!node.isMesh || !node.visible || !node.geometry) return;
-        const box = new THREE.Box3().setFromObject(node);
-        if (!box.isEmpty() &&
-            Number.isFinite(box.min.x) && Number.isFinite(box.min.y) && Number.isFinite(box.min.z) &&
-            Number.isFinite(box.max.x) && Number.isFinite(box.max.y) && Number.isFinite(box.max.z)) {
-          bounds.push(box);
+        if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+        const box = node.geometry.boundingBox;
+        if (!box || box.isEmpty()) return;
+        const size = box.getSize(new THREE.Vector3());
+        const center = box.getCenter(new THREE.Vector3()).applyMatrix4(node.matrixWorld);
+        const e = node.matrixWorld.elements;
+        const axes = [], half = [];
+        const sizes = [size.x, size.y, size.z];
+        for (let i = 0; i < 3; i += 1) {
+          const axis = new THREE.Vector3(e[i * 4], e[i * 4 + 1], e[i * 4 + 2]);
+          const scale = axis.length();
+          if (!Number.isFinite(scale) || scale < 0.000001) return;
+          axes.push(axis.multiplyScalar(1 / scale));
+          half.push(sizes[i] / 2 * scale);
+        }
+        if (Number.isFinite(center.x) && Number.isFinite(center.y) && Number.isFinite(center.z)) {
+          obbs.push({ center: center, axes: axes, half: half });
         }
       });
-      return bounds;
+      return obbs;
     }
 
-    function boxesHaveMeaningfulOverlap(a, b) {
-      const overlapX = Math.min(a.max.x, b.max.x) - Math.max(a.min.x, b.min.x);
-      const overlapY = Math.min(a.max.y, b.max.y) - Math.max(a.min.y, b.min.y);
-      const overlapZ = Math.min(a.max.z, b.max.z) - Math.max(a.min.z, b.min.z);
-      return overlapX > COLLISION_OVERLAP_EPSILON &&
-        overlapY > COLLISION_OVERLAP_EPSILON &&
-        overlapZ > COLLISION_OVERLAP_EPSILON;
+    function obbsHaveMeaningfulOverlap(a, b) {
+      const delta = b.center.clone().sub(a.center);
+      const candidates = a.axes.concat(b.axes);
+      a.axes.forEach(function (axisA) {
+        b.axes.forEach(function (axisB) {
+          const cross = new THREE.Vector3().crossVectors(axisA, axisB);
+          if (cross.lengthSq() > 0.000001) candidates.push(cross.normalize());
+        });
+      });
+      for (let i = 0; i < candidates.length; i += 1) {
+        const axis = candidates[i];
+        let radiusA = 0, radiusB = 0;
+        for (let j = 0; j < 3; j += 1) {
+          radiusA += a.half[j] * Math.abs(a.axes[j].dot(axis));
+          radiusB += b.half[j] * Math.abs(b.axes[j].dot(axis));
+        }
+        const overlap = radiusA + radiusB - Math.abs(delta.dot(axis));
+        if (overlap <= COLLISION_OVERLAP_EPSILON) return false; // separated / just touching
+      }
+      return true;
     }
 
     function hasExternalComponentCollision(movingComponent, allowedMatingComponent) {
       if (!movingComponent) return true;
       sceneApi.scene.updateMatrixWorld(true);
-      const movingBounds = getComponentMeshBounds(movingComponent);
-      if (!movingBounds.length) return true;
+      const movingObbs = getComponentMeshObbs(movingComponent);
+      if (!movingObbs.length) return true;
 
       const otherComponents = getSceneComponents();
       for (let i = 0; i < otherComponents.length; i += 1) {
         const other = otherComponents[i];
+        // The mating component is excluded: flange contact with its port
+        // must never block the approach.
         if (other === movingComponent || other === allowedMatingComponent) continue;
-        const otherBounds = getComponentMeshBounds(other);
-        for (let a = 0; a < movingBounds.length; a += 1) {
-          for (let b = 0; b < otherBounds.length; b += 1) {
-            if (boxesHaveMeaningfulOverlap(movingBounds[a], otherBounds[b])) return true;
+        const otherObbs = getComponentMeshObbs(other);
+        for (let a = 0; a < movingObbs.length; a += 1) {
+          for (let b = 0; b < otherObbs.length; b += 1) {
+            if (obbsHaveMeaningfulOverlap(movingObbs[a], otherObbs[b])) return true;
+          }
+        }
+      }
+      return false;
+    }
+
+
+    // ---- Real face-to-face connections ----
+    // Every port sits exactly on the outer face of its flange, so a real
+    // connection means: port points coincident (flange faces touching, no
+    // gap, no penetration), axes anti-parallel and coaxial. Anything else
+    // is not registered as a connection.
+    const FACE_DISTANCE_TOLERANCE = 0.003; // 3 mm
+    const FACE_AXIS_DOT = -0.9995; // within ~1.8 degrees of anti-parallel
+
+    function portWorldState(object, port) {
+      object.updateMatrixWorld(true);
+      return {
+        position: new THREE.Vector3().fromArray(port.position).applyMatrix4(object.matrixWorld),
+        axis: new THREE.Vector3().fromArray(port.axis)
+          .transformDirection(object.matrixWorld).normalize()
+      };
+    }
+    function faceToFaceState(object, sourcePort, candidate, targetPort) {
+      const source = portWorldState(object, sourcePort);
+      const target = portWorldState(candidate, targetPort);
+      const distance = source.position.distanceTo(target.position);
+      const axisDot = source.axis.dot(target.axis);
+      return {
+        ok: distance <= FACE_DISTANCE_TOLERANCE && axisDot <= FACE_AXIS_DOT,
+        distance: distance,
+        axisDot: axisDot
+      };
+    }
+    function componentBelowFloor(object) {
+      object.updateMatrixWorld(true);
+      const bounds = new THREE.Box3().setFromObject(object);
+      return Number.isFinite(bounds.min.y) && bounds.min.y < -0.002;
+    }
+    // Align the selected component onto a match and prove the result is a
+    // real face-to-face contact above the floor. A selected pipe also
+    // adapts its diameter to the target port (never an adapter component).
+    function alignFaceToFace(match, adaptDiameter) {
+      if (!selected || !match || !window.SimulationConnectors) return false;
+      if (adaptDiameter && selected.userData.componentType === "pipe") {
+        const diameter = targetPortDiameter(match.candidate);
+        selected.scale.y = diameter / 0.26;
+        selected.scale.z = diameter / 0.26;
+        selected.updateMatrixWorld(true);
+        updateDimensionReadout();
+      }
+      if (!window.SimulationConnectors.alignToMatch(selected, match, THREE)) return false;
+      if (componentBelowFloor(selected)) return false;
+      return faceToFaceState(selected, match.sourcePort, match.candidate, match.targetPort).ok;
+    }
+    function captureAssemblyTransforms(objects) {
+      return objects.map(function (object) {
+        return { object: object, transform: captureComponentTransform(object) };
+      });
+    }
+    function restoreAssemblyTransforms(saved) {
+      (saved || []).forEach(function (item) {
+        item.object.position.copy(item.transform.position);
+        item.object.quaternion.copy(item.transform.quaternion);
+        item.object.scale.copy(item.transform.scale);
+        item.object.updateMatrixWorld(true);
+      });
+    }
+    // Collision of a whole connected assembly against everything outside it.
+    // Face-to-face flange contact shares only a plane, so it is not overlap.
+    function hasAssemblyCollision(assembly) {
+      const members = new Set(assembly);
+      const memberBounds = assembly.map(getComponentMeshObbs);
+      const others = getSceneComponents().filter(function (object) { return !members.has(object); });
+      for (let i = 0; i < others.length; i += 1) {
+        const otherBounds = getComponentMeshObbs(others[i]);
+        for (let m = 0; m < memberBounds.length; m += 1) {
+          for (let a = 0; a < memberBounds[m].length; a += 1) {
+            for (let b = 0; b < otherBounds.length; b += 1) {
+              if (obbsHaveMeaningfulOverlap(memberBounds[m][a], otherBounds[b])) return true;
+            }
           }
         }
       }
@@ -1138,8 +1277,10 @@
         selected, sceneApi.scene, THREE, SNAP_DISTANCE
       );
       if (!match) return "";
-      if (!window.SimulationConnectors.alignToMatch(selected, match, THREE)) return "";
-      enforceFloorClearance(selected);
+      if (!alignFaceToFace(match, true)) {
+        restoreComponentTransform(selected, initialTransform);
+        return "החיבור האוטומטי נדחה: לא ניתן להצמיד את האוגנים פנים־אל־פנים מעל הרצפה. לא נוצר חיבור.";
+      }
       if (hasExternalComponentCollision(selected, match.candidate)) {
         restoreComponentTransform(selected, initialTransform);
         return "החיבור האוטומטי נדחה: קיימת התנגשות ברכיב אחר.";
@@ -1444,7 +1585,7 @@
           const targetAxis = new THREE.Vector3().fromArray(targetPort.axis)
             .transformDirection(candidate.matrixWorld).normalize();
           const distance = endWorld.distanceTo(targetPosition);
-          if (distance <= 1.1 && (!best || distance < best.distance)) {
+          if (distance <= 1.5 && (!best || distance < best.distance)) {
             best = {
               distance: distance, candidate: candidate, sourcePort: sourcePort,
               targetPort: targetPort, targetPosition: targetPosition, targetAxis: targetAxis
@@ -1462,36 +1603,91 @@
         return "קצה הצינור הוזז. אורך: " + pipeLengthMeters().toFixed(2) +
           " מ׳, קוטר: " + pipeDiameterMeters().toFixed(2) + " מ׳. לא נמצאה נקודת חיבור קרובה.";
       }
-      const preSnap = captureComponentTransform(selected);
       const targetName = snap.candidate.userData.displayName || "רכיב";
+      const anchorConnected = isPortConnected(selected, anchorIndex);
+      // Whole connected assembly on the anchor side, for exact restore.
+      const assembly = anchorConnected ? getTransformTargets("all") : [selected];
+      const savedAssembly = captureAssemblyTransforms(assembly);
+      function rejectSnap(message) {
+        restoreAssemblyTransforms(savedAssembly);
+        updateDimensionReadout();
+        return message;
+      }
+      if (assembly.indexOf(snap.candidate) !== -1) {
+        return "החיבור אל " + targetName + " נדחה: הרכיב כבר מחובר לאותו מכלול. לא נוצר חיבור.";
+      }
       // Adapt diameter to the target connection (smaller or larger).
       // No adapter component is ever created.
       const diameter = targetPortDiameter(snap.candidate);
       selected.scale.y = diameter / 0.26;
       selected.scale.z = diameter / 0.26;
-      if (isPortConnected(selected, anchorIndex)) {
-        // Anchor end is fixed by its existing connection: change the pipe
-        // angle so the dragged end lands exactly on the target port.
-        placePipeBetween(completedDrag.anchorWorld, snap.targetPosition, draggedEndIndex);
-      } else {
-        // Both ends free: align the pipe axis fully to the target port axis.
+      selected.updateMatrixWorld(true);
+
+      if (!anchorConnected) {
+        // Both ends free: align the pipe axis fully to the target port axis
+        // so the flange faces meet parallel, coaxial and touching.
         const axisDirection = draggedEndIndex === 1
           ? snap.targetAxis.clone().negate() : snap.targetAxis.clone();
         const length = Math.max(0.25, pipeLengthMeters());
         const anchor = snap.targetPosition.clone()
           .addScaledVector(axisDirection, draggedEndIndex === 1 ? -length : length);
         placePipeBetween(anchor, snap.targetPosition, draggedEndIndex);
+      } else {
+        // Anchor end is connected. A straight pipe can only meet the target
+        // face-to-face if its axis is parallel to the target axis; aiming
+        // the end point at the port at an angle drives the pipe body into
+        // the tank wall. So rotate the WHOLE connected assembly rigidly
+        // (every existing connection inside it stays face-to-face) until
+        // the pipe axis is coaxial with the target, then translate the
+        // dragged flange face exactly onto the target flange face.
+        const anchorWorld = pipePortWorld(selected, anchorIndex);
+        const draggedWorld = pipePortWorld(selected, draggedEndIndex);
+        const currentDirection = draggedWorld.clone().sub(anchorWorld).normalize();
+        const desiredDirection = snap.targetAxis.clone().negate(); // anchor -> dragged
+        const angle = Math.acos(THREE.MathUtils.clamp(
+          currentDirection.dot(desiredDirection), -1, 1));
+        const MAX_ASSEMBLY_ROTATION = Math.PI / 4; // 45 degrees
+        if (angle > MAX_ASSEMBLY_ROTATION) {
+          return rejectSnap("החיבור אל " + targetName + " לא נוצר: קצה הצינור אינו מול נקודת החיבור באותו ציר, " +
+            "והקצה השני מחובר. הזז או סובב את הרכיב כך שהאוגנים יהיו זה מול זה, או נתק את הקצה השני ונסה שוב.");
+        }
+        const rotation = new THREE.Quaternion().setFromUnitVectors(currentDirection, desiredDirection);
+        // Only the sideways offset moves the assembly; the along-axis part
+        // is absorbed by changing the pipe length, as before.
+        const delta = snap.targetPosition.clone().sub(draggedWorld);
+        const translation = delta.clone()
+          .addScaledVector(desiredDirection, -delta.dot(desiredDirection));
+        assembly.forEach(function (object) {
+          object.position.sub(draggedWorld).applyQuaternion(rotation)
+            .add(draggedWorld).add(translation);
+          object.quaternion.premultiply(rotation);
+          object.updateMatrixWorld(true);
+        });
+        // Anchor face stayed coincident with its mating port through the
+        // rigid move; now stretch the pipe along the shared axis so the
+        // dragged flange face lands exactly on the target flange face.
+        placePipeBetween(pipePortWorld(selected, anchorIndex),
+          snap.targetPosition, draggedEndIndex);
+        if (assembly.some(componentBelowFloor)) {
+          return rejectSnap("החיבור אל " + targetName + " נדחה: היישור פנים־אל־פנים היה מוריד חלק מהמכלול מתחת לרצפה. לא נוצר חיבור.");
+        }
+        if (hasAssemblyCollision(assembly)) {
+          return rejectSnap("החיבור אל " + targetName + " נדחה: היישור פנים־אל־פנים יוצר התנגשות ברכיב אחר. המכלול נשאר במקומו.");
+        }
       }
       updateDimensionReadout();
-      if (hasExternalComponentCollision(selected, snap.candidate)) {
-        restoreComponentTransform(selected, preSnap);
-        return "החיבור אל " + targetName + " נדחה: קיימת התנגשות ברכיב אחר. הצינור נשאר במקומו.";
+      // Prove it before registering: faces touching, coaxial, above floor.
+      const face = faceToFaceState(selected, snap.sourcePort, snap.candidate, snap.targetPort);
+      if (!face.ok || componentBelowFloor(selected)) {
+        return rejectSnap("החיבור אל " + targetName + " לא נוצר: האוגנים אינם צמודים פנים־אל־פנים באותו ציר. הצינור נשאר במקומו.");
+      }
+      if (!anchorConnected && hasExternalComponentCollision(selected, snap.candidate)) {
+        return rejectSnap("החיבור אל " + targetName + " נדחה: קיימת התנגשות ברכיב אחר. הצינור נשאר במקומו.");
       }
       if (!window.SimulationConnectors.registerConnection(selected, snap)) {
-        restoreComponentTransform(selected, preSnap);
-        return "החיבור אל " + targetName + " לא נוצר: נקודת החיבור כבר תפוסה.";
+        return rejectSnap("החיבור אל " + targetName + " לא נוצר: נקודת החיבור כבר תפוסה.");
       }
-      return "הצינור חובר אל " + targetName + ": הזווית הותאמה לנקודת החיבור והקוטר הותאם ל־" +
+      return "הצינור חובר אל " + targetName + " פנים־אל־פנים: האוגנים צמודים באותו ציר והקוטר הותאם ל־" +
         diameter.toFixed(2) + " מ׳, בלי רכיב מתאם. אורך: " + pipeLengthMeters().toFixed(2) + " מ׳.";
     }
 
@@ -1757,6 +1953,15 @@
         bodyDragProxy.material.dispose();
         bodyDragProxy = null;
       }
+      if (selectedGhost) {
+        sceneApi.scene.remove(selectedGhost);
+        // Ghost clones share the component geometry: dispose only materials.
+        selectedGhost.traverse(function (node) {
+          if (node.material) node.material.dispose();
+        });
+        selectedGhost = null;
+        selectedGhostEntries = [];
+      }
       if (!gizmo) return;
       sceneApi.scene.remove(gizmo);
       gizmo.traverse(function (node) {
@@ -1806,6 +2011,38 @@
       }
       assemblyBoundsBox.updateMatrixWorld(true);
     }
+    // X-ray ghost of the selected component: fragments render only where
+    // something in front occludes them (GreaterDepth), so a pipe moved
+    // behind the tank stays visible as a faint shape through the tank,
+    // while its visible parts look normal. Static, no animation.
+    function buildSelectedGhost() {
+      if (!selected) return;
+      selectedGhost = new THREE.Group();
+      selectedGhostEntries = [];
+      const ghostMaterial = new THREE.MeshBasicMaterial({
+        color: 0xffd166, transparent: true, opacity: 0.28,
+        depthTest: true, depthFunc: THREE.GreaterDepth, depthWrite: false
+      });
+      selected.traverse(function (node) {
+        if (!node.isMesh || !node.geometry) return;
+        const clone = new THREE.Mesh(node.geometry, ghostMaterial);
+        clone.matrixAutoUpdate = false;
+        clone.renderOrder = 22;
+        clone.userData = { selectedGhost: true };
+        selectedGhost.add(clone);
+        selectedGhostEntries.push({ source: node, clone: clone });
+      });
+      sceneApi.scene.add(selectedGhost);
+      updateSelectedGhost();
+    }
+    function updateSelectedGhost() {
+      if (!selectedGhost || !selected) return;
+      selected.updateMatrixWorld(true);
+      selectedGhostEntries.forEach(function (entry) {
+        entry.clone.matrix.copy(entry.source.matrixWorld);
+        entry.clone.matrixWorldNeedsUpdate = true;
+      });
+    }
     function updateBodyDragProxy() {
       if (!bodyDragProxy || !selected) return;
       selected.updateMatrixWorld(true);
@@ -1850,6 +2087,7 @@
       if (!selected) return;
       updatePipeEndHandles();
       updateBodyDragProxy();
+      updateSelectedGhost();
       if (selectionBox) selectionBox.visible = !activeAssemblyId;
       updateAssemblyBoundsBox();
     }
@@ -1899,6 +2137,7 @@
       bodyDragProxy.renderOrder = 18;
       bodyDragProxy.userData = { bodyDragProxy: true };
       sceneApi.scene.add(bodyDragProxy);
+      buildSelectedGhost();
       // Large invisible touch spheres on both pipe ends (idea 3), each shown
       // as a hollow ring so the flange and connection remain visible.
       if (selected.userData.componentType === "pipe" && touchOptions.pipeEnd) {
@@ -1911,7 +2150,7 @@
           hit.userData = { pipeEndHandle: true, endIndex: endIndex };
           const visibleRing = new THREE.Mesh(
             new THREE.TorusGeometry(1, 0.03, 10, 40),
-            new THREE.MeshBasicMaterial({ color: 0xffd166, depthTest: true, transparent: true, opacity: 0.5 })
+            new THREE.MeshBasicMaterial({ color: 0xffd166, depthTest: false, transparent: true, opacity: 0.5 })
           );
           visibleRing.renderOrder = 23;
           hit.userData.visibleRing = visibleRing;
@@ -1947,21 +2186,20 @@
       return ray;
     }
 
-    function snapToNearestPort(alignOrientation) {
+    function snapToNearestPort() {
       if (!isSnapEnabled(selected) || !window.SimulationConnectors) return false;
       const match = window.SimulationConnectors.findBestMatch(
         selected, sceneApi.scene, THREE, SNAP_DISTANCE
       );
       if (!match) return false;
-
-      if (alignOrientation) {
-        window.SimulationConnectors.alignToMatch(selected, match, THREE);
-      } else {
-        const sourceWorld = new THREE.Vector3().fromArray(match.sourcePort.position);
-        selected.localToWorld(sourceWorld);
-        selected.position.add(match.targetPosition.clone().sub(sourceWorld));
+      // Preview exactly what will be registered: flange faces touching,
+      // coaxial. Translating without aligning showed the pipe penetrating
+      // the tank wall at an angle during the drag.
+      const beforeSnap = captureComponentTransform(selected);
+      if (!alignFaceToFace(match, false)) {
+        restoreComponentTransform(selected, beforeSnap);
+        return false;
       }
-      enforceFloorClearance(selected);
       return true;
     }
 
@@ -1970,8 +2208,11 @@
       const match = window.SimulationConnectors && window.SimulationConnectors.findBestMatch(
         selected, sceneApi.scene, THREE, SNAP_DISTANCE
       );
-      if (match && window.SimulationConnectors.alignToMatch(selected, match, THREE)) {
-        enforceFloorClearance(selected);
+      if (match) {
+        if (!alignFaceToFace(match, true)) {
+          restoreComponentTransform(selected, initialTransform);
+          return "החיבור נדחה: לא ניתן להצמיד את האוגנים פנים־אל־פנים מעל הרצפה. לא בוצע שינוי.";
+        }
         if (hasExternalComponentCollision(selected, match.candidate)) {
           restoreComponentTransform(selected, initialTransform);
           return "החיבור נדחה: קיים חשש להתנגשות ברכיב אחר. לא בוצע שינוי.";
@@ -1984,14 +2225,61 @@
         return "החיבור נדחה: נקודת החיבור כבר תפוסה.";
       }
 
-      selected.position.x = Math.round(selected.position.x / SNAP_GRID) * SNAP_GRID;
-      selected.position.z = Math.round(selected.position.z / SNAP_GRID) * SNAP_GRID;
+      // No grid rounding: the component stays exactly where it was
+      // released, so fine fitting near a port never jumps by centimetres.
       enforceFloorClearance(selected);
       if (hasExternalComponentCollision(selected, null)) {
-        restoreComponentTransform(selected, initialTransform);
-        return "ההצמדה נדחתה: קיים חשש להתנגשות ברכיב אחר. הרכיב הוחזר למיקומו.";
+        return "הרכיב נשאר במקום ששוחרר. שים לב: הוא חופף רכיב אחר — הזז אותו מעט או קרב קצה לנקודת חיבור פנויה כדי לחבר.";
       }
-      return "הרכיב הוצמד לרשת במרווח 25 ס״מ.";
+      return "הרכיב נשאר במקום ששוחרר. קרב קצה לנקודת חיבור פנויה והוא ייצמד אליה אוטומטית.";
+    }
+
+    // All components under a screen point, front to back. Used so a pipe
+    // hidden behind the tank can still be selected: repeated taps on the
+    // same spot cycle through the stack.
+    function componentsAtPoint(event) {
+      const targets = [];
+      sceneApi.scene.traverse(function (node) {
+        if (node.isMesh && node.userData.parentComponent) targets.push(node);
+      });
+      const ordered = [];
+      makeRay(event).intersectObjects(targets, false).forEach(function (hit) {
+        const object = hit.object.userData.parentComponent;
+        if (!ordered.includes(object)) ordered.push(object);
+      });
+      return ordered;
+    }
+    function selectionTapHint(candidates) {
+      if (candidates.length > 1) {
+        dockStatus.textContent = "יש רכיב נוסף מאחור באותו מקום — לחץ שוב באותו מקום לבחירת הרכיב שמאחור.";
+      }
+    }
+    function rememberSelectionTap(event, candidates) {
+      lastSelectionTap = {
+        x: event.clientX, y: event.clientY, time: Date.now(),
+        ids: candidates.map(function (o) { return String(o.userData.componentId); })
+      };
+    }
+    // Cycle to the next component behind the currently selected one at
+    // this point. Returns true when selection changed.
+    function cycleSelectionAtPoint(event) {
+      const candidates = componentsAtPoint(event);
+      if (!candidates.length || !selected) return false;
+      const index = candidates.indexOf(selected);
+      // Tap landed on the padded body proxy but not the mesh itself:
+      // the front component under the finger is the intended selection.
+      if (index < 0) {
+        selectObject(candidates[0]);
+        rememberSelectionTap(event, candidates);
+        selectionTapHint(candidates);
+        return true;
+      }
+      if (candidates.length < 2) return false;
+      const next = candidates[(index + 1) % candidates.length];
+      selectObject(next);
+      rememberSelectionTap(event, candidates);
+      selectionTapHint(candidates);
+      return true;
     }
 
     function onTransformDown(event) {
@@ -2022,6 +2310,7 @@
             ? endWorld.clone().sub(planePoint) : new THREE.Vector3();
           dragState = {
             pointerId: event.pointerId, mode: "pipeEnd", endIndex: endIndex,
+            startClient: { x: event.clientX, y: event.clientY },
             anchorWorld: anchorWorld, plane: plane, grabOffset: grabOffset,
             initialTransform: captureComponentTransform(selected)
           };
@@ -2034,6 +2323,10 @@
           return;
         }
       }
+      // Occlusion-proof grab: the selected component's end handles and
+      // body proxy are raycast first (capture phase), so dragging its
+      // screen position works even with the tank in front of it. Only
+      // rays that actually intersect the proxy/handles are claimed.
       let bodyDragHit = false;
       if (selected && manualMode === "move") {
         const bodyTargets = [];
@@ -2050,6 +2343,7 @@
           if (ray.ray.intersectPlane(plane, point)) {
             dragState = {
               pointerId: event.pointerId, mode: "freeMove", plane: plane,
+              startClient: { x: event.clientX, y: event.clientY },
               offset: selected.position.clone().sub(point),
               startPosition: selected.position.clone(),
               groupTransforms: getTransformTargets(movementScope).map(function (object) { return { object: object, position: object.position.clone() }; })
@@ -2106,6 +2400,26 @@
       const completedDrag = dragState;
       const completedMode = completedDrag.mode;
       dragState = null;
+      // A tap without dragging is selection, not a move: never snap or
+      // connect on a plain tap. If another component is stacked behind
+      // the selected one at this spot (pipe behind tank), cycle to it.
+      const tapMoved = completedDrag.startClient
+        ? Math.hypot(event.clientX - completedDrag.startClient.x,
+            event.clientY - completedDrag.startClient.y)
+        : 99;
+      if (tapMoved <= 7) {
+        window.__simulationComponentDragging = false;
+        if (completedDrag.initialTransform && selected) {
+          restoreComponentTransform(selected, completedDrag.initialTransform);
+        }
+        if (completedMode === "freeMove" && cycleSelectionAtPoint(event)) return;
+        const candidates = componentsAtPoint(event);
+        rememberSelectionTap(event, candidates);
+        selectionTapHint(candidates);
+        updateProperties();
+        refreshManualDock();
+        return;
+      }
       const snapMessage = completedMode === "pipeEnd"
         ? finishPipeEndDrag(completedDrag)
         : (movementScope === "single" && !activeAssemblyId && !isComponentConnected(selected)
@@ -2553,9 +2867,11 @@
       selected.userData.baseDimensions = Object.assign({}, selected.userData.baseDimensions || selected.userData.dimensions || {});
       buildGizmo();
       selectionBox = new THREE.BoxHelper(selected, 0x75c5ff);
-      selectionBox.material.depthTest = true;
+      // Outline stays visible through occluders (e.g. pipe behind tank).
+      selectionBox.material.depthTest = false;
       selectionBox.material.transparent = true;
-      selectionBox.material.opacity = 0.35;
+      selectionBox.material.opacity = 0.5;
+      selectionBox.renderOrder = 21;
       sceneApi.scene.add(selectionBox);
       updateProperties();
       refreshManualDock();
@@ -2613,20 +2929,27 @@
       const moved = Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y);
       pointerStart = null;
       if (moved > 7 || dragState) return;
-      const rect = canvas.getBoundingClientRect();
-      const pointer = new THREE.Vector2(
-        ((event.clientX - rect.left) / rect.width) * 2 - 1,
-        -((event.clientY - rect.top) / rect.height) * 2 + 1
-      );
-      const raycaster = new THREE.Raycaster();
-      raycaster.setFromCamera(pointer, sceneApi.camera);
-      const targets = [];
-      sceneApi.scene.traverse(function (node) {
-        if (node.isMesh && node.userData.parentComponent) targets.push(node);
-      });
-      const hit = raycaster.intersectObjects(targets, false)[0];
+      const candidates = componentsAtPoint(event);
       activeAssemblyId = null;
-      selectObject(hit ? hit.object.userData.parentComponent : null);
+      if (!candidates.length) {
+        lastSelectionTap = null;
+        selectObject(null);
+        return;
+      }
+      // Repeated tap on the same spot cycles front-to-back through the
+      // stack, so a component hidden behind another stays selectable.
+      const ids = candidates.map(function (o) { return String(o.userData.componentId); });
+      const repeat = lastSelectionTap && selected &&
+        Date.now() - lastSelectionTap.time < 3000 &&
+        Math.hypot(event.clientX - lastSelectionTap.x, event.clientY - lastSelectionTap.y) < 40 &&
+        ids.join("|") === lastSelectionTap.ids.join("|") &&
+        candidates.includes(selected);
+      const chosen = repeat
+        ? candidates[(candidates.indexOf(selected) + 1) % candidates.length]
+        : candidates[0];
+      selectObject(chosen);
+      rememberSelectionTap(event, candidates);
+      selectionTapHint(candidates);
     }
     canvas.addEventListener("pointerdown", onCanvasPointerDown);
     canvas.addEventListener("pointerup", onCanvasPointerUp);

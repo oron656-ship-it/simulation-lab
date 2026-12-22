@@ -97,6 +97,15 @@
 
         const worldA = worldPort(objectA, portA);
         const worldB = worldPort(objectB, portB);
+        if (worldA.position.distanceTo(worldB.position) < 0.05) {
+          // Real flange-to-flange connection: the flanges themselves are the
+          // connection. Draw no sleeve/coupling over them (no adapter look).
+          if (meshes.has(id)) {
+            disposeMesh(meshes.get(id).mesh);
+            meshes.delete(id);
+          }
+          return;
+        }
         const signature = [
           worldA.position.x, worldA.position.y, worldA.position.z,
           worldA.axis.x, worldA.axis.y, worldA.axis.z,
