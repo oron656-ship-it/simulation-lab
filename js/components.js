@@ -628,7 +628,7 @@
     controlDock.hidden = true;
     controlDock.setAttribute("aria-label", "לוח שליטה ידנית");
     controlDock.innerHTML =
-      '<div class="manual-dock-title"><strong>שליטה ידנית</strong><span id="manual-selected-name">רכיב נבחר</span><button type="button" id="snap-toggle" aria-pressed="true">הצמדה פעילה</button></div>' +
+      '<div class="manual-dock-title"><strong>שליטה ידנית</strong><span id="manual-selected-name">רכיב נבחר</span><button type="button" id="manual-dock-toggle" aria-expanded="false" aria-controls="manual-dock-content">פתח שליטה</button><button type="button" id="snap-toggle" aria-pressed="true">הצמדה פעילה</button></div><div id="manual-dock-content">' +
       '<div class="manual-dock-actions"><button type="button" id="delete-selected-component" class="manual-delete-button">מחק רכיב נבחר</button><div class="manual-transform-space" aria-label="מערכת צירים"><button type="button" data-transform-space="local" aria-pressed="true">מקומי</button><button type="button" data-transform-space="global" aria-pressed="false">גלובלי</button></div></div>' +
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0">' +
         '<label style="display:grid;gap:4px">היקף הזזה<select id="movement-scope"><option value="single">רכיב בודד</option><option value="direct">מחוברים ישירות</option><option value="all">כל המערכת</option></select></label>' +
@@ -653,6 +653,13 @@
           '<p id="manual-dock-status" role="status">בחר רכיב כדי להתחיל לערוך.</p>' +
         '</div>' +
       '</div>';
+    controlDock.classList.add("is-collapsed");
+    const manualDockToggle = controlDock.querySelector("#manual-dock-toggle");
+    manualDockToggle.addEventListener("click", function () {
+      const collapsed = controlDock.classList.toggle("is-collapsed");
+      manualDockToggle.textContent = collapsed ? "פתח שליטה" : "צמצם";
+      manualDockToggle.setAttribute("aria-expanded", String(!collapsed));
+    });
     workspace.appendChild(controlDock);
     const connectionManager = document.createElement("section");
     connectionManager.id = "selected-component-connections";
@@ -660,6 +667,10 @@
     connectionManager.style.cssText = "display:grid;gap:6px;margin-top:8px;padding:9px;border:1px solid #3b4b5d;border-radius:10px;background:rgba(20,30,40,.82);";
     connectionManager.innerHTML = '<strong>חיבורים של הרכיב</strong><button type="button" id="reconnect-selected-component" style="padding:9px;border:1px solid #438cbd;border-radius:8px;background:#18364a;color:#fff">חבר לנקודה פנויה</button><div id="reconnect-options" style="display:grid;gap:6px"></div><div id="selected-connections-list" style="display:grid;gap:6px"></div><small>בחיבור מחדש של קצה בודד, הרכיב אינו זז והחיבור הקיים נשמר.</small>';
     controlDock.appendChild(connectionManager);
+    controlDock.querySelector('#manual-dock-content').appendChild(controlDock.querySelector('.manual-dock-actions'));
+    controlDock.querySelector('#manual-dock-content').appendChild(controlDock.querySelector('#movement-scope').parentElement.parentElement);
+    controlDock.querySelector('#manual-dock-content').appendChild(controlDock.querySelector('.manual-dock-layout'));
+    controlDock.querySelector('#manual-dock-content').appendChild(connectionManager);
     const selectedConnectionsList = connectionManager.querySelector("#selected-connections-list");
     const reconnectOptions = connectionManager.querySelector("#reconnect-options");
     const reconnectButton = connectionManager.querySelector("#reconnect-selected-component");
