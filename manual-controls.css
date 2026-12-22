@@ -1093,3 +1093,50 @@
   min-height: 44px; min-width: 44px;
   border: 1px solid #46627c; border-radius: 10px; background: #16283c; color: #b9d9f4;
 }
+
+/* v47 visual builder: no typing required, large touch controls. */
+#workspace .builder-visual-intro { margin: 10px 0 8px; color: #c9d9e8; font-size: 15px; }
+#workspace .builder-templates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#workspace .builder-templates button,
+#workspace .builder-chips button,
+#workspace .builder-stepper button {
+  min-height: 52px; min-width: 48px; border: 1px solid #438bd4; border-radius: 12px;
+  background: #183b5a; color: #fff; font-size: 16px; font-weight: 700;
+  touch-action: manipulation; padding: 8px;
+}
+#workspace #builder-auto-name {
+  margin: 8px 0 0; padding: 10px; border-radius: 10px;
+  background: #12283d; color: #b9f4cf; font-size: 17px; font-weight: 700; text-align: center;
+}
+#workspace .builder-visual-fields { display: grid; gap: 12px; margin-top: 12px; }
+#workspace .builder-control {
+  display: grid; gap: 8px; padding: 12px; border: 1px solid #2c4258;
+  border-radius: 14px; background: rgba(17, 27, 39, .72);
+}
+#workspace .builder-control-title {
+  display: flex; justify-content: space-between; align-items: center; font-size: 16px;
+}
+#workspace .builder-control-title strong { font-size: 24px; color: #fff; direction: ltr; }
+#workspace .builder-control small { color: #aebdca; font-size: 13px; }
+#workspace .builder-stepper {
+  direction: ltr; display: grid; grid-template-columns: 56px 52px 1fr 52px 56px; gap: 7px; align-items: center;
+}
+#workspace .builder-stepper-small { grid-template-columns: 52px 1fr 52px; }
+#workspace .builder-stepper input[type="range"] {
+  width: 100%; min-height: 48px; accent-color: #35b6ff; touch-action: pan-y;
+}
+#workspace .builder-chips { direction: ltr; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+#workspace .builder-chips button.is-selected {
+  background: #0d6e4f; border-color: #35d99a; box-shadow: inset 0 0 0 2px #b9f4cf;
+}
+#workspace .builder-optional { border: 1px solid #2c4258; border-radius: 12px; padding: 10px; }
+#workspace .builder-optional summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; }
+#workspace .builder-optional label { display: grid; gap: 4px; margin-top: 8px; color: #b8c8d8; }
+#workspace .builder-optional input {
+  min-height: 48px; padding: 9px; border-radius: 8px; font-size: 16px;
+  border: 1px solid #40536a; background: #111b27; color: #fff; width: 100%; box-sizing: border-box;
+}
+@media (max-width: 430px) {
+  #workspace .builder-templates { grid-template-columns: 1fr 1fr; }
+  #workspace .builder-stepper { grid-template-columns: 52px 48px 1fr 48px 52px; gap: 5px; }
+}

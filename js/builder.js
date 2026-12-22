@@ -39,20 +39,41 @@
     panel.setAttribute("aria-modal", "true");
     panel.setAttribute("data-no-camera-gesture", "");
     panel.innerHTML =
-      '<div class="builder-header"><strong>צור רכיב · קטע צינור עם אוגנים</strong>' +
+      '<div class="builder-header"><strong>צור רכיב · בלי כתיבה, רק בחירה</strong>' +
       '<button type="button" id="close-component-builder" class="builder-close-button" aria-label="סגור בונה רכיבים בלי לשמור">✕ סגור</button></div>' +
+      '<p class="builder-visual-intro">בחר תבנית או הזז מחוונים. לא צריך לדעת מידות או זוויות, ולא צריך לכתוב כלום.</p>' +
+      '<div class="builder-templates" aria-label="תבניות מוכנות">' +
+      '<button type="button" data-builder-template="pump">קטע למשאבה DN250</button>' +
+      '<button type="button" data-builder-template="tank">קטע למכל DN200</button>' +
+      '<button type="button" data-builder-template="short">קטע קצר</button>' +
+      '<button type="button" data-builder-template="long">קטע ארוך</button></div>' +
       '<div id="builder-preview-wrap"><canvas id="builder-preview" aria-label="תצוגה מקדימה תלת־ממדית"></canvas>' +
-      '<small>גרור על התצוגה כדי לסובב את המודל</small></div>' +
-      '<div class="builder-fields">' +
-      '<label>שם הרכיב <input id="builder-name" type="text" maxlength="80" placeholder="לדוגמה: קטע DN250 באורך 1.2"></label>' +
-      '<label>קטגוריה <input id="builder-category" type="text" maxlength="60" value="הרכיבים שלי"></label>' +
-      '<label>אורך פנים־אל־פנים (מ׳) <input id="builder-length" type="number" inputmode="decimal" min="0.3" max="6" step="0.1" value="1.2"></label>' +
-      '<label>קוטר נומינלי <select id="builder-dn">' +
+      '<small>גרור על התצוגה כדי לסובב רק את המודל</small></div>' +
+      '<p id="builder-auto-name" role="status"></p>' +
+      '<div class="builder-visual-fields">' +
+      '<section class="builder-control"><div class="builder-control-title"><span>אורך</span><strong id="builder-length-value"></strong></div>' +
+      '<div class="builder-stepper"><button type="button" data-length-step="-0.5" aria-label="קצר בחצי מטר">−0.5</button>' +
+      '<button type="button" data-length-step="-0.1" aria-label="קצר בעשירית מטר">−</button>' +
+      '<input id="builder-length" type="range" min="0.3" max="6" step="0.1" value="1.2" aria-label="אורך במטרים">' +
+      '<button type="button" data-length-step="0.1" aria-label="הארך בעשירית מטר">+</button>' +
+      '<button type="button" data-length-step="0.5" aria-label="הארך בחצי מטר">+0.5</button></div>' +
+      '<small>קצר ← → ארוך. התצוגה מתעדכנת מיד.</small></section>' +
+      '<section class="builder-control"><div class="builder-control-title"><span>קוטר חיבור</span><strong id="builder-dn-value"></strong></div>' +
+      '<div class="builder-chips" id="builder-dn-chips">' +
       custom.DN_OPTIONS.map(function (dn) {
-        return '<option value="' + dn + '"' + (dn === 250 ? " selected" : "") + '>DN' + dn + '</option>';
-      }).join("") + '</select></label>' +
-      '<label>עובי דופן (מ״מ) <input id="builder-wall" type="number" inputmode="decimal" min="2" max="40" step="1" value="8"></label>' +
-      '<label>תיאור קצר <input id="builder-description" type="text" maxlength="240" placeholder="אופציונלי"></label>' +
+        return '<button type="button" data-builder-dn="' + dn + '" aria-pressed="false">DN' + dn + '</button>';
+      }).join("") + '</div>' +
+      '<small>DN250 מתאים למשאבה ולצינור · DN200 מתאים למכל</small></section>' +
+      '<section class="builder-control"><div class="builder-control-title"><span>עובי דופן</span><strong id="builder-wall-value"></strong></div>' +
+      '<div class="builder-chips"><button type="button" data-wall-preset="4">דק · 4 מ״מ</button>' +
+      '<button type="button" data-wall-preset="8">רגיל · 8 מ״מ</button>' +
+      '<button type="button" data-wall-preset="16">עבה · 16 מ״מ</button></div>' +
+      '<div class="builder-stepper builder-stepper-small"><button type="button" data-wall-step="-1" aria-label="הפחת עובי">−</button>' +
+      '<input id="builder-wall" type="range" min="2" max="40" step="1" value="8" aria-label="עובי דופן במילימטרים">' +
+      '<button type="button" data-wall-step="1" aria-label="הוסף עובי">+</button></div></section>' +
+      '<details class="builder-optional"><summary>שם ותיאור (אופציונלי, לא חובה)</summary>' +
+      '<label>שם משלך, אם בא לך <input id="builder-name" type="text" maxlength="80" placeholder="ריק = שם אוטומטי"></label>' +
+      '<label>תיאור קצר <input id="builder-description" type="text" maxlength="240" placeholder="אופציונלי"></label></details>' +
       '</div>' +
       '<p id="builder-summary" role="status"></p>' +
       '<div class="builder-actions">' +
@@ -97,12 +118,44 @@
 
     const fields = {
       name: panel.querySelector("#builder-name"),
-      category: panel.querySelector("#builder-category"),
       length: panel.querySelector("#builder-length"),
-      dn: panel.querySelector("#builder-dn"),
       wall: panel.querySelector("#builder-wall"),
       description: panel.querySelector("#builder-description")
     };
+    const builderState = { lengthM: 1.2, nominalDiameter: 250, wallThicknessMm: 8 };
+    function autoName() {
+      return "קטע צינור DN" + builderState.nominalDiameter + " · " +
+        (Math.round(builderState.lengthM * 10) / 10) + " מ׳";
+    }
+    function syncVisualControls() {
+      fields.length.value = builderState.lengthM;
+      fields.wall.value = builderState.wallThicknessMm;
+      panel.querySelector("#builder-length-value").textContent =
+        (Math.round(builderState.lengthM * 10) / 10) + " מ׳";
+      panel.querySelector("#builder-dn-value").textContent = "DN" + builderState.nominalDiameter;
+      panel.querySelector("#builder-wall-value").textContent = builderState.wallThicknessMm + " מ״מ";
+      panel.querySelector("#builder-auto-name").textContent =
+        "שם אוטומטי: " + (fields.name.value.trim() || autoName());
+      panel.querySelectorAll("[data-builder-dn]").forEach(function (button) {
+        const selected = Number(button.getAttribute("data-builder-dn")) === builderState.nominalDiameter;
+        button.classList.toggle("is-selected", selected);
+        button.setAttribute("aria-pressed", selected ? "true" : "false");
+      });
+      panel.querySelectorAll("[data-wall-preset]").forEach(function (button) {
+        const selected = Number(button.getAttribute("data-wall-preset")) === builderState.wallThicknessMm;
+        button.classList.toggle("is-selected", selected);
+        button.setAttribute("aria-pressed", selected ? "true" : "false");
+      });
+    }
+    function setBuilderParameters(next) {
+      if (next.lengthM != null) builderState.lengthM =
+        Math.max(0.3, Math.min(6, Math.round(next.lengthM * 10) / 10));
+      if (next.nominalDiameter != null) builderState.nominalDiameter = Number(next.nominalDiameter);
+      if (next.wallThicknessMm != null) builderState.wallThicknessMm =
+        Math.max(2, Math.min(40, Math.round(next.wallThicknessMm)));
+      syncVisualControls();
+      refreshPreview();
+    }
     const summary = panel.querySelector("#builder-summary");
     const builderStatus = panel.querySelector("#builder-status");
     const listElement = group.querySelector("#my-components-list");
@@ -204,7 +257,7 @@
         disposeObject(preview.object);
       }
       preview.object = custom.build(custom.createDefinition(Object.assign({
-        name: fields.name.value.trim() || "תצוגה מקדימה"
+        name: fields.name.value.trim() || autoName()
       }, parameters)), THREE);
       preview.scene.add(preview.object);
       preview.distance = Math.max(1.1, parameters.lengthM * 1.35);
@@ -213,9 +266,9 @@
 
     function readParameters() {
       return {
-        lengthM: Number(fields.length.value),
-        nominalDiameter: Number(fields.dn.value),
-        wallThicknessMm: Number(fields.wall.value)
+        lengthM: builderState.lengthM,
+        nominalDiameter: builderState.nominalDiameter,
+        wallThicknessMm: builderState.wallThicknessMm
       };
     }
     function readDefinition() {
@@ -228,8 +281,9 @@
         createdAt: editingDefinition.createdAt
       } : {};
       return custom.createDefinition(Object.assign(identity, {
-        name: fields.name.value,
-        category: fields.category.value,
+        name: fields.name.value.trim() || autoName(),
+        category: editingDefinition && editingDefinition.category
+          ? editingDefinition.category : "הרכיבים שלי",
         description: fields.description.value
       }, readParameters()));
     }
@@ -268,12 +322,12 @@
         if (!definition) return;
         editingDefinition = JSON.parse(JSON.stringify(definition));
         fields.name.value = definition.name || "";
-        fields.category.value = definition.category || "הרכיבים שלי";
         fields.description.value = definition.description || "";
-        fields.length.value = definition.parameters.lengthM;
-        fields.dn.value = String(definition.parameters.nominalDiameter);
-        fields.wall.value = definition.parameters.wallThicknessMm;
+        builderState.lengthM = definition.parameters.lengthM;
+        builderState.nominalDiameter = definition.parameters.nominalDiameter;
+        builderState.wallThicknessMm = definition.parameters.wallThicknessMm;
         openBuilder();
+        syncVisualControls();
         builderStatus.textContent = "עריכת \"" + definition.name + "\" (גרסה " +
           (definition.version || 1) + "). שמירה תיצור גרסה " +
           ((definition.version || 1) + 1) + "; מופעים שכבר בסצנה לא ישתנו.";
@@ -336,16 +390,61 @@
 
     group.querySelector("#open-component-builder").addEventListener("click", function () {
       editingDefinition = null;
+      fields.name.value = "";
+      fields.description.value = "";
+      builderState.lengthM = 1.2;
+      builderState.nominalDiameter = 250;
+      builderState.wallThicknessMm = 8;
       openBuilder();
+      syncVisualControls();
       builderStatus.textContent = "";
       refreshPreview();
     });
     panel.querySelector("#close-component-builder").addEventListener("click", closeBuilder);
     panel.querySelector("#builder-cancel").addEventListener("click", closeBuilder);
-    [fields.length, fields.dn, fields.wall].forEach(function (field) {
-      field.addEventListener("input", refreshPreview);
-      field.addEventListener("change", refreshPreview);
+    fields.length.addEventListener("input", function () {
+      setBuilderParameters({ lengthM: Number(fields.length.value) });
     });
+    fields.wall.addEventListener("input", function () {
+      setBuilderParameters({ wallThicknessMm: Number(fields.wall.value) });
+    });
+    fields.name.addEventListener("input", syncVisualControls);
+    panel.querySelectorAll("[data-length-step]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        setBuilderParameters({ lengthM: builderState.lengthM +
+          Number(button.getAttribute("data-length-step")) });
+      });
+    });
+    panel.querySelectorAll("[data-wall-step]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        setBuilderParameters({ wallThicknessMm: builderState.wallThicknessMm +
+          Number(button.getAttribute("data-wall-step")) });
+      });
+    });
+    panel.querySelectorAll("[data-wall-preset]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        setBuilderParameters({ wallThicknessMm: Number(button.getAttribute("data-wall-preset")) });
+      });
+    });
+    panel.querySelectorAll("[data-builder-dn]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        setBuilderParameters({ nominalDiameter: Number(button.getAttribute("data-builder-dn")) });
+      });
+    });
+    const templates = {
+      pump: { lengthM: 1.2, nominalDiameter: 250, wallThicknessMm: 8 },
+      tank: { lengthM: 1.2, nominalDiameter: 200, wallThicknessMm: 8 },
+      short: { lengthM: 0.5, nominalDiameter: 250, wallThicknessMm: 8 },
+      long: { lengthM: 3, nominalDiameter: 250, wallThicknessMm: 8 }
+    };
+    panel.querySelectorAll("[data-builder-template]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        fields.name.value = "";
+        setBuilderParameters(templates[button.getAttribute("data-builder-template")]);
+        builderStatus.textContent = "התבנית נבחרה. אפשר לשנות במחוונים או לשמור מיד.";
+      });
+    });
+    syncVisualControls();
 
     refreshLibrary();
     // The library may open before IndexedDB is ready; refresh on open too.
