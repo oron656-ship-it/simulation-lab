@@ -67,7 +67,7 @@
       group.userData.dimensions = { diameter: 1.24, height: 2.18, unit: "m" };
     } else if (type === "pipe") {
       part(new THREE.CylinderGeometry(0.13, 0.13, 2, 24), metal, 0, 0.18, 0).rotation.z = Math.PI / 2;
-      [-0.88, 0.88].forEach(function (x) {
+      [-0.96, 0.96].forEach(function (x) {
         part(new THREE.CylinderGeometry(0.2, 0.2, 0.08, 24), accent, x, 0.18, 0).rotation.z = Math.PI / 2;
       });
       group.userData.dimensions = { length: 2, diameter: 0.26, unit: "m" };
@@ -98,13 +98,14 @@
     // Fluid connection points are local-space positions in meters.
     const snapPoints = {
       tank: [
-        { x: 0.925, y: 1.02, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" },
-        { x: -0.925, y: 1.02, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" },
-        { x: 0, y: 1.02, z: 0.925, dx: 0, dy: 0, dz: 1, kind: "fluid" },
-        { x: 0, y: 1.02, z: -0.925, dx: 0, dy: 0, dz: -1, kind: "fluid" },
+        // Ports sit on the outer mating face of the visible 75 mm outlet flanges.
+        { x: 0.8775, y: 1.02, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" },
+        { x: -0.8775, y: 1.02, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" },
+        { x: 0, y: 1.02, z: 0.8775, dx: 0, dy: 0, dz: 1, kind: "fluid" },
+        { x: 0, y: 1.02, z: -0.8775, dx: 0, dy: 0, dz: -1, kind: "fluid" },
         { x: 0, y: 0.022, z: 0, dx: 0, dy: -1, dz: 0, kind: "fluid" }
       ],
-      pipe: [{ x: -1.04, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 1.04, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }],
+      pipe: [{ x: -1.0, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 1.0, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }],
       valve: [{ x: -0.4, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 0.4, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }],
       pump: [{ x: -1.05, y: 0.35, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 0.82, y: 0.35, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }]
     };
@@ -147,7 +148,7 @@
     panel.setAttribute("aria-label", "ספריית רכיבים הנדסיים");
     panel.hidden = true;
     panel.innerHTML =
-      '<div class="component-library-header"><strong>ספריית רכיבים</strong><button type="button" id="open-component-manager">ניהול רכיבים</button><button type="button" id="close-component-library" aria-label="סגור ספרייה">✕</button></div>' +
+      '<div class="component-library-header"><strong>ספריית רכיבים</strong><button type="button" id="open-component-manager">ניהול רכיבים</button><button type="button" id="open-assembly-manager">מבנה מכלולים</button><button type="button" id="close-component-library" aria-label="סגור ספרייה">✕</button></div>' +
       '<p class="component-library-hint">בחר רכיב כדי להוסיף אותו למרחב התלת־ממדי.</p>' +
       '<div class="component-library-grid">' +
       CATALOG.map(function (item) {
@@ -169,6 +170,22 @@
       '<button type="button" id="delete-all-components" style="width:100%;margin-top:12px;padding:12px;border:1px solid #a94444;border-radius:10px;background:#4b2025;color:white">מחק את כל הרכיבים</button>' +
       '<p id="component-manager-status" role="status" style="margin:8px 0 0"></p>';
     workspace.appendChild(manager);
+
+    const assemblyPanel = document.createElement("section");
+    assemblyPanel.id = "assembly-manager";
+    assemblyPanel.dir = "rtl";
+    assemblyPanel.hidden = true;
+    assemblyPanel.setAttribute("aria-label", "מבנה מכלולים");
+    assemblyPanel.style.cssText = "position:absolute;z-index:32;top:calc(env(safe-area-inset-top) + 12px);right:12px;left:12px;max-height:72%;overflow:auto;padding:14px;border:1px solid #46627c;border-radius:16px;background:rgba(10,17,26,.98);color:#e6edf3;touch-action:pan-y;";
+    assemblyPanel.innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><strong>מבנה המכלולים</strong><button type="button" id="close-assembly-manager">סגור</button></div>' +
+      '<p style="margin:8px 0;color:#aebdca">סמן לפחות שני רכיבים כדי ליצור מהם תת־מכלול. הפעולה מארגנת את המבנה בלבד ואינה מזיזה את הרכיבים בסצנה.</p>' +
+      '<label style="display:block;margin:10px 0 6px">שם תת־המכלול <input id="assembly-group-name" type="text" maxlength="60" placeholder="לדוגמה: מערכת קירור" style="width:100%;padding:10px;border-radius:8px;border:1px solid #40536a;background:#111b27;color:#fff"></label>' +
+      '<button type="button" id="create-assembly-group" style="width:100%;padding:11px;border:1px solid #438bd4;border-radius:10px;background:#183b5a;color:#fff">צור תת־מכלול מהרכיבים המסומנים</button>' +
+      '<div style="display:grid;gap:7px;margin-top:14px;padding:10px;border:1px solid #52677c;border-radius:10px"><strong>מפרק קשיח פעיל</strong><small>בחר שני רכיבים. המפרק ישמור בפועל על המרחק והכיוון היחסיים ביניהם גם בזמן הזזה או סיבוב.</small><select id="joint-part-a" style="padding:9px;background:#111b27;color:#fff;border:1px solid #40536a;border-radius:8px"><option value="">רכיב ראשון</option></select><select id="joint-part-b" style="padding:9px;background:#111b27;color:#fff;border:1px solid #40536a;border-radius:8px"><option value="">רכיב שני</option></select><button type="button" id="create-fixed-joint" style="padding:10px;border:1px solid #438bd4;border-radius:8px;background:#183b5a;color:#fff">צור מפרק קשיח</button><div id="joint-list" style="display:grid;gap:5px"></div><small>כרגע ממומש ונפתר בפועל מפרק קשיח. מפרקים סיבוביים והחלקה יתווספו רק לאחר מימוש מגבלות התנועה שלהם.</small></div>' +
+      '<div id="assembly-tree" style="display:grid;gap:7px;margin-top:12px"></div>' +
+      '<p id="assembly-manager-status" role="status" style="margin:10px 0 0;color:#b8c8d8"></p>';
+    workspace.appendChild(assemblyPanel);
 
     const properties = document.createElement("section");
     properties.id = "object-properties";
@@ -207,6 +224,17 @@
     const managerList = manager.querySelector("#component-manager-list");
     const managerStatus = manager.querySelector("#component-manager-status");
     const openManagerButton = panel.querySelector("#open-component-manager");
+    const openAssemblyButton = panel.querySelector("#open-assembly-manager");
+    const assemblyTree = assemblyPanel.querySelector("#assembly-tree");
+    const assemblyStatus = assemblyPanel.querySelector("#assembly-manager-status");
+    const assemblyGroupName = assemblyPanel.querySelector("#assembly-group-name");
+    const createAssemblyGroupButton = assemblyPanel.querySelector("#create-assembly-group");
+    const jointPartA = assemblyPanel.querySelector("#joint-part-a");
+    const jointPartB = assemblyPanel.querySelector("#joint-part-b");
+    const createFixedJointButton = assemblyPanel.querySelector("#create-fixed-joint");
+    const jointList = assemblyPanel.querySelector("#joint-list");
+    const checkedAssemblyComponents = new Set();
+    let activeAssemblyId = null;
     properties.querySelectorAll("[data-manual-mode]").forEach(function (button) {
       button.addEventListener("click", function () {
         manualMode = button.getAttribute("data-manual-mode");
@@ -249,6 +277,61 @@
     let saveTimer = null;
     let saveQueue = Promise.resolve();
 
+
+    // Link the existing scene components to the assembly data model without changing the Three.js scene graph.
+    let assemblyModel = window.SimulationAssembly
+      ? window.SimulationAssembly.create({ name: "המכלול הראשי" })
+      : null;
+
+    function syncAssemblyWithScene() {
+      if (!assemblyModel || !window.SimulationAssembly) return null;
+      const objects = [];
+      sceneApi.scene.traverse(function (object) {
+        if (object.userData && object.userData.componentId && object.userData.componentType) objects.push(object);
+      });
+      const byComponentId = new Map();
+      assemblyModel.getNodes().forEach(function (node) {
+        if (node.componentId) byComponentId.set(node.componentId, node);
+      });
+      const liveIds = new Set();
+      objects.forEach(function (object) {
+        const data = object.userData;
+        const componentId = String(data.componentId);
+        liveIds.add(componentId);
+        const nodeData = {
+          name: data.displayName || data.componentType,
+          type: data.componentType,
+          componentId: componentId,
+          transform: {
+            position: object.position.toArray(),
+            rotation: [object.rotation.x, object.rotation.y, object.rotation.z],
+            scale: object.scale.toArray()
+          },
+          properties: { dimensions: Object.assign({}, data.dimensions || {}) },
+          metadata: { displayName: data.displayName || "", source: "scene-component" }
+        };
+        const existing = byComponentId.get(componentId);
+        if (existing) {
+          assemblyModel.updateNode(existing.id, nodeData);
+        } else {
+          assemblyModel.addNode(Object.assign({
+            id: "component:" + componentId,
+            parentId: null
+          }, nodeData));
+        }
+      });
+      assemblyModel.getNodes().forEach(function (node) {
+        if (!node.componentId || liveIds.has(node.componentId)) return;
+        assemblyModel.getNodes().filter(function (child) {
+          return child.parentId === node.id;
+        }).forEach(function (child) {
+          assemblyModel.reparent(child.id, node.parentId || null);
+        });
+        assemblyModel.removeNode(node.id);
+      });
+      return assemblyModel.serialize();
+    }
+
     function collectProjectData() {
       const components = [];
       sceneApi.scene.traverse(function (object) {
@@ -271,6 +354,7 @@
         dataVersion: 1,
         savedAt: new Date().toISOString(),
         components: components,
+        assembly: syncAssemblyWithScene(),
         connections: window.SimulationConnectors ? window.SimulationConnectors.getConnections() : [],
         view: typeof sceneApi.getViewState === "function" ? sceneApi.getViewState() : null,
         editor: {
@@ -380,6 +464,27 @@
       if (data.connections !== undefined && !Array.isArray(data.connections)) {
         return { valid: false, reason: "נתוני החיבורים אינם תקינים." };
       }
+      if (data.assembly !== undefined && data.assembly !== null) {
+        if (!window.SimulationAssembly || typeof window.SimulationAssembly.create !== "function") {
+          return { valid: false, reason: "מודול המכלולים אינו זמין לטעינת נתוני ההרכבה." };
+        }
+        try {
+          const candidateAssembly = window.SimulationAssembly.create({ data: data.assembly });
+          const assemblyValidation = candidateAssembly.validate();
+          if (!assemblyValidation.valid) {
+            return { valid: false, reason: "נתוני המכלול אינם תקינים: " + assemblyValidation.errors.join(" ") };
+          }
+          const linkedIds = new Set();
+          candidateAssembly.getNodes().forEach(function (node) {
+            if (!node.componentId) return;
+            if (linkedIds.has(node.componentId)) throw new Error("רכיב מקושר יותר מפעם אחת למכלול.");
+            linkedIds.add(node.componentId);
+            if (!ids.has(node.componentId)) throw new Error("המכלול מפנה לרכיב שאינו קיים בפרויקט.");
+          });
+        } catch (assemblyError) {
+          return { valid: false, reason: "נתוני המכלול אינם תקינים: " + (assemblyError.message || "שגיאה") };
+        }
+      }
       return { valid: true };
     }
 
@@ -415,6 +520,11 @@
         }
 
         if (data && validateProjectData(data).valid) {
+          if (window.SimulationAssembly) {
+            assemblyModel = data.assembly
+              ? window.SimulationAssembly.create({ data: data.assembly })
+              : window.SimulationAssembly.create({ name: "המכלול הראשי" });
+          }
           data.components.forEach(function (saved) {
             const object = createComponent(saved.type, THREE);
             object.userData.componentId = saved.id;
@@ -440,6 +550,8 @@
         if (window.SimulationConnectors) {
           window.SimulationConnectors.setConnections(data && data.connections, getSceneComponents());
         }
+        // Migrate older saved projects and ensure every live component has an assembly node.
+        syncAssemblyWithScene();
         if (data && data.view && typeof sceneApi.setViewState === "function") {
           sceneApi.setViewState(data.view);
         }
@@ -506,6 +618,7 @@
     const activeAxes = new Set(["x", "y", "z"]);
     const manualStatus = properties.querySelector("#manual-transform-status");
     let gizmo = null;
+    let assemblyBoundsBox = null;
     const gizmoHandles = [];
     const axisColors = { x: 0xff5555, y: 0x55dd88, z: 0x5599ff };
     // Independent manual-control dock. Component-specific layouts can be added later.
@@ -515,7 +628,7 @@
     controlDock.hidden = true;
     controlDock.setAttribute("aria-label", "לוח שליטה ידנית");
     controlDock.innerHTML =
-      '<div class="manual-dock-title"><strong>שליטה ידנית</strong><span id="manual-selected-name">רכיב נבחר</span><button type="button" id="snap-toggle" aria-pressed="true">הצמדה פעילה</button></div>' +
+      '<div class="manual-dock-title"><strong>שליטה ידנית</strong><span id="manual-selected-name">רכיב נבחר</span><button type="button" id="manual-dock-toggle" aria-expanded="false" aria-controls="manual-dock-content">פתח שליטה</button><button type="button" id="snap-toggle" aria-pressed="true">הצמדה פעילה</button></div><div id="manual-dock-content">' +
       '<div class="manual-dock-actions"><button type="button" id="delete-selected-component" class="manual-delete-button">מחק רכיב נבחר</button><div class="manual-transform-space" aria-label="מערכת צירים"><button type="button" data-transform-space="local" aria-pressed="true">מקומי</button><button type="button" data-transform-space="global" aria-pressed="false">גלובלי</button></div></div>' +
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0">' +
         '<label style="display:grid;gap:4px">היקף הזזה<select id="movement-scope"><option value="single">רכיב בודד</option><option value="direct">מחוברים ישירות</option><option value="all">כל המערכת</option></select></label>' +
@@ -540,6 +653,13 @@
           '<p id="manual-dock-status" role="status">בחר רכיב כדי להתחיל לערוך.</p>' +
         '</div>' +
       '</div>';
+    controlDock.classList.add("is-collapsed");
+    const manualDockToggle = controlDock.querySelector("#manual-dock-toggle");
+    manualDockToggle.addEventListener("click", function () {
+      const collapsed = controlDock.classList.toggle("is-collapsed");
+      manualDockToggle.textContent = collapsed ? "פתח שליטה" : "צמצם";
+      manualDockToggle.setAttribute("aria-expanded", String(!collapsed));
+    });
     workspace.appendChild(controlDock);
     const connectionManager = document.createElement("section");
     connectionManager.id = "selected-component-connections";
@@ -547,6 +667,10 @@
     connectionManager.style.cssText = "display:grid;gap:6px;margin-top:8px;padding:9px;border:1px solid #3b4b5d;border-radius:10px;background:rgba(20,30,40,.82);";
     connectionManager.innerHTML = '<strong>חיבורים של הרכיב</strong><button type="button" id="reconnect-selected-component" style="padding:9px;border:1px solid #438cbd;border-radius:8px;background:#18364a;color:#fff">חבר לנקודה פנויה</button><div id="reconnect-options" style="display:grid;gap:6px"></div><div id="selected-connections-list" style="display:grid;gap:6px"></div><small>בחיבור מחדש של קצה בודד, הרכיב אינו זז והחיבור הקיים נשמר.</small>';
     controlDock.appendChild(connectionManager);
+    controlDock.querySelector('#manual-dock-content').appendChild(controlDock.querySelector('.manual-dock-actions'));
+    controlDock.querySelector('#manual-dock-content').appendChild(controlDock.querySelector('#movement-scope').parentElement.parentElement);
+    controlDock.querySelector('#manual-dock-content').appendChild(controlDock.querySelector('.manual-dock-layout'));
+    controlDock.querySelector('#manual-dock-content').appendChild(connectionManager);
     const selectedConnectionsList = connectionManager.querySelector("#selected-connections-list");
     const reconnectOptions = connectionManager.querySelector("#reconnect-options");
     const reconnectButton = connectionManager.querySelector("#reconnect-selected-component");
@@ -857,6 +981,21 @@
 
     function getTransformTargets(scope) {
       if (!selected) return [];
+      if (activeAssemblyId && assemblyModel) {
+        const componentIds = new Set();
+        const pending = [activeAssemblyId];
+        while (pending.length) {
+          const parentId = pending.shift();
+          assemblyModel.getNodes().filter(function (node) { return node.parentId === parentId; }).forEach(function (node) {
+            if (node.componentId) componentIds.add(String(node.componentId));
+            else pending.push(node.id);
+          });
+        }
+        const members = getSceneComponents().filter(function (object) {
+          return componentIds.has(String(object.userData.componentId));
+        });
+        return members.length ? members : [selected];
+      }
       if (scope === "single" || !window.SimulationConnectors) return [selected];
       const items = getSceneComponents();
       const byId = new Map(items.map(function (item) { return [String(item.userData.componentId), item]; }));
@@ -897,7 +1036,16 @@
 
     function rotateTransformGroup(objects, radians) {
       if (!selected || !objects.length) return;
-      const pivot = selected.position.clone();
+      let pivot = selected.position.clone();
+      if (activeAssemblyId) {
+        const bounds = new THREE.Box3();
+        bounds.makeEmpty();
+        objects.forEach(function (object) {
+          object.updateMatrixWorld(true);
+          bounds.union(new THREE.Box3().setFromObject(object));
+        });
+        if (!bounds.isEmpty()) pivot = bounds.getCenter(new THREE.Vector3());
+      }
       const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), radians);
       objects.forEach(function (object) {
         object.position.sub(pivot).applyQuaternion(rotation).add(pivot);
@@ -1046,16 +1194,55 @@
       gizmo = null;
       gizmoHandles.length = 0;
     }
+    function getActiveAssemblyObjects() {
+      return activeAssemblyId ? getTransformTargets("single") : [];
+    }
+    function getActiveTransformBounds() {
+      const objects = getActiveAssemblyObjects();
+      const bounds = new THREE.Box3();
+      if (!objects.length) return { bounds: bounds.setFromObject(selected), objects: [selected] };
+      bounds.makeEmpty();
+      objects.forEach(function (object) {
+        object.updateMatrixWorld(true);
+        bounds.union(new THREE.Box3().setFromObject(object));
+      });
+      return { bounds: bounds, objects: objects };
+    }
+    function updateAssemblyBoundsBox() {
+      if (!activeAssemblyId || !selected) {
+        if (assemblyBoundsBox) {
+          sceneApi.scene.remove(assemblyBoundsBox);
+          assemblyBoundsBox.geometry.dispose();
+          assemblyBoundsBox.material.dispose();
+          assemblyBoundsBox = null;
+        }
+        return;
+      }
+      const data = getActiveTransformBounds();
+      if (!assemblyBoundsBox) {
+        assemblyBoundsBox = new THREE.Box3Helper(data.bounds.clone(), 0xffd166);
+        assemblyBoundsBox.material.depthTest = false;
+        assemblyBoundsBox.material.transparent = true;
+        assemblyBoundsBox.material.opacity = 0.95;
+        assemblyBoundsBox.renderOrder = 18;
+        sceneApi.scene.add(assemblyBoundsBox);
+      } else {
+        assemblyBoundsBox.box.copy(data.bounds);
+      }
+      assemblyBoundsBox.updateMatrixWorld(true);
+    }
     function updateGizmo() {
       if (!gizmo || !selected) return;
+      const data = getActiveTransformBounds();
       gizmo.quaternion.copy(getTransformSpace() === "local" ? selected.quaternion : new THREE.Quaternion());
-      const box = new THREE.Box3().setFromObject(selected);
-      const size = box.getSize(new THREE.Vector3());
+      const size = data.bounds.getSize(new THREE.Vector3());
       const reach = Math.max(size.x, size.y, size.z) * 0.5 + 0.35;
-      gizmo.position.copy(selected.position);
-      // Lift the transform gizmo above the floor so horizontal axes remain visible.
-      gizmo.position.y += 0.18;
+      gizmo.position.copy(activeAssemblyId ? data.bounds.getCenter(new THREE.Vector3()) : selected.position);
+      // The group gizmo is placed at the real world-space center of its members.
+      if (!activeAssemblyId) gizmo.position.y += 0.18;
       gizmo.scale.setScalar(Math.max(0.7, Math.min(2.5, reach / 1.48)));
+      if (selectionBox) selectionBox.visible = !activeAssemblyId;
+      updateAssemblyBoundsBox();
     }
     function buildGizmo() {
       disposeGizmo();
@@ -1081,6 +1268,17 @@
         scale.userData = { transformHandle: true, mode: "scale", axis: axis };
         gizmo.add(scale);
         gizmoHandles.push(scale);
+
+        const rotate = new THREE.Mesh(
+          new THREE.TorusGeometry(1.12, 0.025, 8, 64),
+          new THREE.MeshBasicMaterial({ color: color, depthTest: false, transparent: true, opacity: 0.9 })
+        );
+        if (axis === "x") rotate.rotation.y = Math.PI / 2;
+        else if (axis === "y") rotate.rotation.x = Math.PI / 2;
+        rotate.renderOrder = 22;
+        rotate.userData = { transformHandle: true, mode: "rotate", axis: axis };
+        gizmo.add(rotate);
+        gizmoHandles.push(rotate);
       });
       sceneApi.scene.add(gizmo);
       updateGizmo();
@@ -1177,15 +1375,40 @@
           const data = handleHit.object.userData;
           const axisVector = new THREE.Vector3(data.axis === "x" ? 1 : 0, data.axis === "y" ? 1 : 0, data.axis === "z" ? -1 : 0);
           if (getTransformSpace() === "local") axisVector.applyQuaternion(selected.quaternion).normalize();
-          if (data.mode === "scale" && isComponentConnected(selected)) return rejectConnectedEdit();
-          const moveTargets = data.mode === "move" ? getTransformTargets(movementScope) : [selected];
-          dragState = {
-            pointerId: event.pointerId, mode: data.mode, axis: data.axis,
-            startX: event.clientX, startY: event.clientY,
-            startPosition: selected.position.clone(), startValue: selected.scale[data.axis],
-            axisWorld: axisVector, screenAxis: projectedAxis(axisVector),
-            groupTransforms: moveTargets.map(function (object) { return { object: object, position: object.position.clone() }; })
-          };
+          if (data.mode === "scale" && (isComponentConnected(selected) || activeAssemblyId)) return rejectConnectedEdit();
+          const transformTargets = data.mode === "rotate"
+            ? (activeAssemblyId ? getTransformTargets("single") : getTransformTargets(rotationScope))
+            : (data.mode === "move" ? getTransformTargets(movementScope) : [selected]);
+          const groupTransforms = transformTargets.map(function (object) {
+            return { object: object, position: object.position.clone(), quaternion: object.quaternion.clone(), scale: object.scale.clone() };
+          });
+          if (data.mode === "rotate") {
+            const bounds = new THREE.Box3();
+            bounds.makeEmpty();
+            transformTargets.forEach(function (object) {
+              object.updateMatrixWorld(true);
+              bounds.union(new THREE.Box3().setFromObject(object));
+            });
+            const pivot = activeAssemblyId ? bounds.getCenter(new THREE.Vector3()) : selected.position.clone();
+            const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(axisVector, pivot);
+            const startPoint = new THREE.Vector3();
+            if (!ray.ray.intersectPlane(plane, startPoint)) return;
+            const startVector = startPoint.sub(pivot).normalize();
+            if (startVector.lengthSq() < 0.5) return;
+            dragState = {
+              pointerId: event.pointerId, mode: "rotate", axis: data.axis,
+              axisWorld: axisVector, pivot: pivot, rotationPlane: plane,
+              startVector: startVector, groupTransforms: groupTransforms
+            };
+          } else {
+            dragState = {
+              pointerId: event.pointerId, mode: data.mode, axis: data.axis,
+              startX: event.clientX, startY: event.clientY,
+              startPosition: selected.position.clone(), startValue: selected.scale[data.axis],
+              axisWorld: axisVector, screenAxis: projectedAxis(axisVector),
+              groupTransforms: groupTransforms
+            };
+          }
         }
       }
       // Dragging the selected component body moves it freely across the X/Z work plane.
@@ -1216,7 +1439,25 @@
     }
     function onTransformMove(event) {
       if (!dragState || dragState.pointerId !== event.pointerId || !selected) return;
-      if (dragState.mode === "freeMove") {
+      if (dragState.mode === "rotate") {
+        const point = new THREE.Vector3();
+        if (makeRay(event).ray.intersectPlane(dragState.rotationPlane, point)) {
+          const currentVector = point.sub(dragState.pivot).normalize();
+          if (currentVector.lengthSq() > 0.5) {
+            const angle = Math.atan2(
+              dragState.axisWorld.dot(dragState.startVector.clone().cross(currentVector)),
+              THREE.MathUtils.clamp(dragState.startVector.dot(currentVector), -1, 1)
+            );
+            const rotation = new THREE.Quaternion().setFromAxisAngle(dragState.axisWorld, angle);
+            dragState.groupTransforms.forEach(function (item) {
+              item.object.position.copy(item.position).sub(dragState.pivot).applyQuaternion(rotation).add(dragState.pivot);
+              item.object.quaternion.copy(rotation).multiply(item.quaternion);
+              item.object.updateMatrixWorld(true);
+            });
+            keepTransformGroupAboveFloor(dragState.groupTransforms.map(function (item) { return item.object; }));
+          }
+        }
+      } else if (dragState.mode === "freeMove") {
         const point = new THREE.Vector3();
         if (makeRay(event).ray.intersectPlane(dragState.plane, point)) {
           const targetPosition = new THREE.Vector3(
@@ -1245,9 +1486,9 @@
           updateDimensionReadout();
         }
       }
-      enforceFloorClearance(selected);
+      if (dragState.mode !== "rotate" || !activeAssemblyId) enforceFloorClearance(selected);
       if ((dragState.mode === "freeMove" || dragState.mode === "move") &&
-          movementScope === "single" && !isComponentConnected(selected)) snapToNearestPort();
+          movementScope === "single" && !activeAssemblyId && !isComponentConnected(selected)) snapToNearestPort();
       updateProperties();
       if (selectionBox) selectionBox.update();
       updateGizmo();
@@ -1260,11 +1501,13 @@
       const completedDrag = dragState;
       const completedMode = completedDrag.mode;
       dragState = null;
-      const snapMessage = completedMode === "freeMove" || completedMode === "move"
-        ? (movementScope === "single" && !isComponentConnected(selected)
-          ? finalizeSnapping(completedDrag.initialTransform)
-          : "ההזזה הסתיימה. הקשרים הקיימים נשמרו.")
-        : "שינוי הגודל הסתיים.";
+      const snapMessage = completedMode === "rotate"
+        ? "הסיבוב התלת־ממדי הסתיים."
+        : (completedMode === "freeMove" || completedMode === "move"
+          ? (movementScope === "single" && !activeAssemblyId && !isComponentConnected(selected)
+            ? finalizeSnapping(completedDrag.initialTransform)
+            : "ההזזה הסתיימה. הקשרים הקיימים נשמרו.")
+          : "שינוי הגודל הסתיים.");
       enforceFloorClearance(selected);
       window.__simulationComponentDragging = false;
       manualStatus.textContent = snapMessage;
@@ -1278,7 +1521,10 @@
     canvas.addEventListener("pointercancel", onTransformUp, true);
 
     function showLibrary(show) {
-      if (show) manager.hidden = true;
+      if (show) {
+        manager.hidden = true;
+        assemblyPanel.hidden = true;
+      }
       panel.hidden = !show;
       if (componentsButton) componentsButton.setAttribute("aria-pressed", String(show));
     }
@@ -1366,6 +1612,7 @@
         choose.textContent = (index + 1) + ". " + (object.userData.displayName || "רכיב");
         choose.style.cssText = "flex:1;min-width:0;padding:10px;text-align:right;border:0;border-radius:8px;background:#263747;color:#fff;";
         choose.addEventListener("click", function () {
+          activeAssemblyId = null;
           selectObject(object);
           manager.hidden = true;
           managerStatus.textContent = "הרכיב נבחר בסצנה.";
@@ -1394,8 +1641,261 @@
       managerStatus.textContent = items.length + " רכיבים בסצנה.";
     }
 
+    function refreshAssemblyManager() {
+      if (!assemblyTree || !assemblyModel) return;
+      syncAssemblyWithScene();
+      const nodes = assemblyModel.getNodes();
+      const componentObjects = new Map(getSceneComponents().map(function (object) {
+        return [String(object.userData.componentId), object];
+      }));
+      const nodesByParent = new Map();
+      nodes.forEach(function (node) {
+        const key = node.parentId || "";
+        if (!nodesByParent.has(key)) nodesByParent.set(key, []);
+        nodesByParent.get(key).push(node);
+      });
+      assemblyTree.innerHTML = "";
+      function renderBranch(parentId, depth) {
+        (nodesByParent.get(parentId || "") || []).forEach(function (node) {
+          const row = document.createElement("div");
+          row.style.cssText = "display:flex;align-items:center;gap:7px;padding:8px;border:1px solid #344454;border-radius:10px;background:" + (node.type === "assembly" ? "#202f40" : "#17232f") + ";margin-right:" + Math.min(depth * 14, 42) + "px;";
+          if (node.type === "assembly") {
+            const selectGroup = document.createElement("button");
+            selectGroup.type = "button";
+            selectGroup.textContent = (activeAssemblyId === node.id ? "✓ " : "▣ ") + node.name;
+            selectGroup.style.cssText = "flex:1;min-width:0;padding:7px;text-align:right;border:0;border-radius:7px;background:transparent;color:#fff;font-weight:700;";
+            selectGroup.addEventListener("click", function () {
+              const descendants = [];
+              const pending = [node.id];
+              while (pending.length) {
+                const parentId = pending.shift();
+                assemblyModel.getNodes().filter(function (child) { return child.parentId === parentId; }).forEach(function (child) {
+                  if (child.componentId) descendants.push(child);
+                  else pending.push(child.id);
+                });
+              }
+              const representative = descendants.map(function (child) { return componentObjects.get(child.componentId); }).find(Boolean);
+              if (!representative) {
+                assemblyStatus.textContent = "בתת־המכלול אין כרגע רכיבים זמינים בסצנה.";
+                return;
+              }
+              activeAssemblyId = node.id;
+              selectObject(representative);
+              activeAssemblyId = node.id;
+              assemblyStatus.textContent = "נבחר המכלול " + node.name + ". הזזה וסיבוב יחולו על כל " + descendants.length + " הרכיבים שבתוכו. גרור טבעת צבעונית לסיבוב סביב הציר המתאים.";
+              refreshAssemblyManager();
+            });
+            row.appendChild(selectGroup);
+            const dismantle = document.createElement("button");
+            dismantle.type = "button";
+            dismantle.textContent = "פירוק קבוצה";
+            dismantle.style.cssText = "padding:7px;border:1px solid #8a7046;border-radius:8px;background:#3b3020;color:#fff;";
+            dismantle.addEventListener("click", function () {
+              if (activeAssemblyId === node.id) activeAssemblyId = null;
+              const children = assemblyModel.getNodes().filter(function (child) { return child.parentId === node.id; });
+              children.forEach(function (child) { assemblyModel.reparent(child.id, node.parentId || null); });
+              assemblyModel.removeNode(node.id);
+              scheduleSave();
+              refreshAssemblyManager();
+              assemblyStatus.textContent = "תת־המכלול פורק; הרכיבים נשארו בסצנה.";
+            });
+            row.appendChild(dismantle);
+          } else if (node.componentId) {
+            const checkbox = document.createElement("input");
+            checkbox.type = "checkbox";
+            checkbox.dataset.componentId = String(node.componentId);
+            checkbox.checked = checkedAssemblyComponents.has(node.componentId);
+            checkbox.setAttribute("aria-label", "סמן " + node.name);
+            function syncCheckedAssemblyComponents() {
+              checkedAssemblyComponents.clear();
+              assemblyTree.querySelectorAll('input[type="checkbox"][data-component-id]:checked').forEach(function (input) {
+                checkedAssemblyComponents.add(input.dataset.componentId);
+              });
+              createAssemblyGroupButton.disabled = checkedAssemblyComponents.size < 2;
+              createAssemblyGroupButton.textContent = checkedAssemblyComponents.size < 2 ?
+                "סמן שני רכיבים כדי ליצור תת־מכלול" :
+                "צור תת־מכלול (" + checkedAssemblyComponents.size + " רכיבים מסומנים)";
+              assemblyStatus.textContent = checkedAssemblyComponents.size +
+                " רכיבים מסומנים. ניתן ליצור מהם תת־מכלול.";
+            }
+            checkbox.addEventListener("click", syncCheckedAssemblyComponents);
+            checkbox.addEventListener("change", syncCheckedAssemblyComponents);
+            const choose = document.createElement("button");
+            choose.type = "button";
+            choose.textContent = node.name;
+            choose.style.cssText = "flex:1;min-width:0;padding:7px;text-align:right;border:0;border-radius:7px;background:transparent;color:#fff;";
+            choose.addEventListener("click", function () {
+              const object = componentObjects.get(node.componentId);
+              if (object) {
+                activeAssemblyId = null;
+                selectObject(object);
+                assemblyStatus.textContent = "נבחר רכיב בודד. פעולות שינוי יחולו עליו בהתאם להיקף שנבחר.";
+                refreshAssemblyManager();
+              }
+            });
+            row.appendChild(checkbox);
+            row.appendChild(choose);
+          } else {
+            const label = document.createElement("span");
+            label.textContent = node.name;
+            row.appendChild(label);
+          }
+          assemblyTree.appendChild(row);
+          renderBranch(node.id, depth + 1);
+        });
+      }
+      renderBranch(null, 0);
+      if (!nodes.length) {
+        const empty = document.createElement("p");
+        empty.textContent = "עדיין אין רכיבים במבנה. הוסף רכיבים דרך ספריית הרכיבים.";
+        assemblyTree.appendChild(empty);
+      }
+      createAssemblyGroupButton.disabled = checkedAssemblyComponents.size < 2;
+      assemblyStatus.textContent = nodes.length + " פריטים במבנה; " +
+        nodes.filter(function (node) { return node.type === "assembly"; }).length + " תתי־מכלולים.";
+    }
+
+    openAssemblyButton.addEventListener("click", function () {
+      showLibrary(false);
+      manager.hidden = true;
+      assemblyPanel.hidden = false;
+      refreshAssemblyManager();
+      refreshJointEditor();
+    });
+    assemblyPanel.querySelector("#close-assembly-manager").addEventListener("click", function () {
+      assemblyPanel.hidden = true;
+    });
+    function refreshJointEditor() {
+      if (!assemblyModel || !jointPartA || !jointPartB || !jointList) return;
+      const objects = getSceneComponents();
+      [jointPartA, jointPartB].forEach(function (select) {
+        const previous = select.value;
+        select.innerHTML = '<option value="">בחר רכיב</option>';
+        objects.forEach(function (object) {
+          const option = document.createElement("option");
+          option.value = String(object.userData.componentId);
+          option.textContent = (object.userData.displayName || object.userData.componentType) +
+            " · " + String(object.userData.componentId).slice(-8);
+          select.appendChild(option);
+        });
+        if (objects.some(function (object) { return String(object.userData.componentId) === previous; })) {
+          select.value = previous;
+        }
+      });
+      jointList.innerHTML = "";
+      assemblyModel.getJoints().forEach(function (joint) {
+        const aNode = assemblyModel.getNode(joint.a);
+        const bNode = assemblyModel.getNode(joint.b);
+        const aObject = objects.find(function (object) { return aNode && object.userData.componentId === aNode.componentId; });
+        const bObject = objects.find(function (object) { return bNode && object.userData.componentId === bNode.componentId; });
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px;border:1px solid #344454;border-radius:8px";
+        const label = document.createElement("span");
+        label.textContent = (aObject ? aObject.userData.displayName : "רכיב") + " ↔ " +
+          (bObject ? bObject.userData.displayName : "רכיב") + " · קשיח";
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.textContent = "הסר";
+        remove.addEventListener("click", function () {
+          if (!window.confirm("להסיר את המפרק? הרכיבים יישארו במקומם ויוכלו לנוע בנפרד.")) return;
+          assemblyModel.removeJoint(joint.id);
+          scheduleSave();
+          refreshJointEditor();
+          assemblyStatus.textContent = "המפרק הוסר.";
+        });
+        row.appendChild(label);
+        row.appendChild(remove);
+        jointList.appendChild(row);
+      });
+    }
+
+    createFixedJointButton.addEventListener("click", function () {
+      if (!assemblyModel) return;
+      const idA = jointPartA.value, idB = jointPartB.value;
+      if (!idA || !idB || idA === idB) {
+        assemblyStatus.textContent = "בחר שני רכיבים שונים.";
+        return;
+      }
+      const objects = getSceneComponents();
+      const objectA = objects.find(function (object) { return String(object.userData.componentId) === idA; });
+      const objectB = objects.find(function (object) { return String(object.userData.componentId) === idB; });
+      if (!objectA || !objectB) {
+        assemblyStatus.textContent = "אחד הרכיבים כבר אינו קיים בסצנה.";
+        refreshJointEditor();
+        return;
+      }
+      const nodeA = assemblyModel.getNodes().find(function (node) { return node.componentId === idA; });
+      const nodeB = assemblyModel.getNodes().find(function (node) { return node.componentId === idB; });
+      if (!nodeA || !nodeB) {
+        assemblyStatus.textContent = "לא ניתן לקשר את הרכיבים למבנה המכלול.";
+        return;
+      }
+      const alreadyJoined = assemblyModel.getJoints().some(function (joint) {
+        return joint.type === "fixed" &&
+          ((joint.a === nodeA.id && joint.b === nodeB.id) || (joint.a === nodeB.id && joint.b === nodeA.id));
+      });
+      if (alreadyJoined) {
+        assemblyStatus.textContent = "כבר קיים מפרק קשיח בין הרכיבים האלה.";
+        return;
+      }
+      sceneApi.scene.updateMatrixWorld(true);
+      const relative = new THREE.Matrix4().copy(objectA.matrixWorld).invert().multiply(objectB.matrixWorld);
+      assemblyModel.addJoint({
+        name: "מפרק קשיח",
+        type: "fixed",
+        a: nodeA.id,
+        b: nodeB.id,
+        anchorA: [0, 0, 0],
+        anchorB: [0, 0, 0],
+        axis: [0, 1, 0],
+        locked: true,
+        properties: { solver: "fixed-rigid-v1", relativeMatrix: relative.toArray() }
+      });
+      scheduleSave();
+      refreshJointEditor();
+      assemblyStatus.textContent = "המפרק הקשיח נוצר. מעכשיו הרכיב השני יישאר מחובר בתנועה ובסיבוב.";
+    });
+
+    createAssemblyGroupButton.addEventListener("click", function () {
+      checkedAssemblyComponents.clear();
+      assemblyTree.querySelectorAll('input[type="checkbox"][data-component-id]:checked').forEach(function (input) {
+        checkedAssemblyComponents.add(input.dataset.componentId);
+      });
+      if (!assemblyModel) {
+        assemblyStatus.textContent = "מודל המכלולים אינו זמין.";
+        return;
+      }
+      const selectedIds = Array.from(checkedAssemblyComponents);
+      if (selectedIds.length < 2) {
+        assemblyStatus.textContent = "יש לסמן לפחות שני רכיבים.";
+        return;
+      }
+      const liveIds = new Set(getSceneComponents().map(function (object) {
+        return String(object.userData.componentId);
+      }));
+      const validIds = selectedIds.filter(function (id) { return liveIds.has(id); });
+      if (validIds.length < 2) {
+        assemblyStatus.textContent = "לא נמצאו שני רכיבים תקינים לבחירה.";
+        return;
+      }
+      activeAssemblyId = null;
+      const name = assemblyGroupName.value.trim() || "תת־מכלול חדש";
+      const groupId = "assembly-group-" + Date.now() + "-" + Math.floor(Math.random() * 100000);
+      assemblyModel.addNode({ id: groupId, name: name, type: "assembly", parentId: null });
+      validIds.forEach(function (componentId) {
+        const node = assemblyModel.getNodes().find(function (item) { return item.componentId === componentId; });
+        if (node) assemblyModel.reparent(node.id, groupId);
+      });
+      checkedAssemblyComponents.clear();
+      assemblyGroupName.value = "";
+      scheduleSave();
+      refreshAssemblyManager();
+      assemblyStatus.textContent = "נוצר תת־מכלול: " + name + ". מיקום הרכיבים בסצנה לא השתנה.";
+    });
+
     openManagerButton.addEventListener("click", function () {
       showLibrary(false);
+      assemblyPanel.hidden = true;
       manager.hidden = false;
       refreshComponentManager();
     });
@@ -1421,11 +1921,20 @@
     });
 
     function selectObject(object) {
+      // Any ordinary component selection exits whole-assembly transform mode.
+      // Assembly-row selection explicitly restores its assembly id after this call.
+      activeAssemblyId = null;
       if (selectionBox) {
         sceneApi.scene.remove(selectionBox);
         selectionBox.geometry.dispose();
         selectionBox.material.dispose();
         selectionBox = null;
+      }
+      if (assemblyBoundsBox) {
+        sceneApi.scene.remove(assemblyBoundsBox);
+        assemblyBoundsBox.geometry.dispose();
+        assemblyBoundsBox.material.dispose();
+        assemblyBoundsBox = null;
       }
       disposeGizmo();
       selected = object || null;
@@ -1509,6 +2018,7 @@
         if (node.isMesh && node.userData.parentComponent) targets.push(node);
       });
       const hit = raycaster.intersectObjects(targets, false)[0];
+      activeAssemblyId = null;
       selectObject(hit ? hit.object.userData.parentComponent : null);
     }
     canvas.addEventListener("pointerdown", onCanvasPointerDown);
@@ -1563,16 +2073,47 @@
       scheduleSave();
     });
 
+    function solveFixedJoints() {
+      if (!assemblyModel) return;
+      const objects = getSceneComponents();
+      const byComponentId = new Map(objects.map(function (object) {
+        return [String(object.userData.componentId), object];
+      }));
+      const nodes = assemblyModel.getNodes();
+      const nodeById = new Map(nodes.map(function (node) { return [node.id, node]; }));
+      sceneApi.scene.updateMatrixWorld(true);
+      assemblyModel.getJoints().forEach(function (joint) {
+        if (joint.type !== "fixed" || !joint.properties ||
+            joint.properties.solver !== "fixed-rigid-v1" ||
+            !Array.isArray(joint.properties.relativeMatrix) ||
+            joint.properties.relativeMatrix.length !== 16) return;
+        const nodeA = nodeById.get(joint.a), nodeB = nodeById.get(joint.b);
+        const objectA = nodeA && byComponentId.get(String(nodeA.componentId));
+        const objectB = nodeB && byComponentId.get(String(nodeB.componentId));
+        if (!objectA || !objectB) return;
+        objectA.updateMatrixWorld(true);
+        const relative = new THREE.Matrix4().fromArray(joint.properties.relativeMatrix);
+        const desiredWorld = new THREE.Matrix4().multiplyMatrices(objectA.matrixWorld, relative);
+        desiredWorld.decompose(objectB.position, objectB.quaternion, objectB.scale);
+        objectB.updateMatrixWorld(true);
+      });
+    }
+
     const originalRender = sceneApi.renderer.render.bind(sceneApi.renderer);
     sceneApi.renderer.render = function (scene, camera) {
-      // Final safety net: keep the selected component above the floor even if another control changes its transform.
+      // Keep the selected component above the floor before solving its attached parts.
       if (selected) enforceFloorClearance(selected);
+      // Apply rigid constraints last so floor correction cannot break a joint.
+      solveFixedJoints();
       if (selectionBox) selectionBox.update();
       if (gizmo) updateGizmo();
+      else updateAssemblyBoundsBox();
       return originalRender(scene, camera);
     };
 
-    restoreLocalProject();
+    restoreLocalProject().then(function () {
+      refreshJointEditor();
+    });
   }
 
   window.SimulationComponents = { catalog: CATALOG, initialize: initialize };

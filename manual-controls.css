@@ -441,3 +441,16 @@
     grid-template-rows: repeat(3, 27px) !important;
   }
 }
+
+/* Manual editor: collapsed by default so the selected 3D object stays visible. */
+#manual-control-dock { max-height: min(32vh, 230px) !important; overflow-y: auto !important; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+#manual-control-dock .manual-dock-title { display:flex !important; align-items:center; flex-wrap:nowrap; gap:6px; min-height:38px; }
+#manual-control-dock .manual-dock-title strong { flex:0 0 auto; }
+#manual-control-dock #manual-selected-name { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#manual-control-dock #manual-dock-toggle { flex:0 0 auto; min-height:34px !important; padding:5px 9px !important; border-color:#398fd1 !important; background:#17466b !important; font-size:12px !important; font-weight:700; }
+#manual-control-dock.is-collapsed { width:min(290px, calc(100% - 24px)) !important; max-height:54px !important; overflow:hidden !important; padding:6px 8px !important; }
+#manual-control-dock.is-collapsed #manual-dock-content { display:none !important; }
+#manual-control-dock:not(.is-collapsed) #manual-dock-content { display:block; }
+@media (orientation: portrait) { #manual-control-dock:not(.is-collapsed) { width:min(390px, calc(100% - 24px)) !important; max-height:min(34dvh, 260px) !important; } }
+@media (orientation: landscape) { #manual-control-dock:not(.is-collapsed) { width:min(360px, 40vw) !important; max-height:calc(100dvh - 92px) !important; } #manual-control-dock.is-collapsed { width:min(280px, 36vw) !important; } }
+@media (orientation: landscape) and (max-height: 430px) { #manual-control-dock:not(.is-collapsed) { max-height:calc(100dvh - 76px) !important; } }
