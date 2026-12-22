@@ -832,3 +832,10 @@
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
 }
 #workspace #manual-dock-reopen[hidden] { display: none !important; }
+/* v34: dock flush against the bottom nav so more of the scene/component shows. */
+#workspace #manual-control-dock {
+  bottom: 0 !important;
+  border-bottom-left-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+#workspace #manual-dock-reopen { bottom: 6px !important; }
