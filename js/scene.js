@@ -64,7 +64,10 @@
     floor.receiveShadow = true;
     scene.add(floor);
 
-    const grid = new THREE.GridHelper(20, 40, 0x7e8d98, 0xb2bdc5);
+    // Work-area grid: 20 x 20 m (40 cells of 0.5 m), x/z in [-10, 10].
+    // Components are blocked from leaving this rectangle (components.js).
+    const GRID_SIZE = 20;
+    const grid = new THREE.GridHelper(GRID_SIZE, 40, 0x7e8d98, 0xb2bdc5);
     grid.position.y = 0.006;
     scene.add(grid);
 
@@ -226,6 +229,8 @@
         sceneDisposers.add(callback);
         return function () { sceneDisposers.delete(callback); };
       },
+      gridSize: GRID_SIZE,
+      gridHalfSize: GRID_SIZE / 2,
       focusOn: function (object) { cameraController.focusOn(object); },
       setCameraFocusObject: function (object) { cameraController.setFocusObject(object); },
       getViewTarget: function () { return cameraController.getTarget(); },

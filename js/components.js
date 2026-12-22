@@ -145,6 +145,88 @@
     return group;
   }
 
+
+  // ---- Grid bounds guard (pure math, also used by Node tests) ----
+  // The grid is 20 x 20 m: x/z in [-10, 10] (scene.js GridHelper(20, 40)).
+  // A component's footprint is the XZ extent of every mesh's oriented
+  // bounding box, so rotation, scale and pipe length are all accounted.
+  const GRID_HALF_SIZE = 10;
+  const GRID_EPSILON = 0.001;
+
+  function gridFootprintBounds(objects, THREE) {
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    (objects || []).forEach(function (object) {
+      if (!object) return;
+      object.updateMatrixWorld(true);
+      object.traverse(function (node) {
+        if (!node.isMesh || !node.visible || !node.geometry) return;
+        if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+        const bb = node.geometry.boundingBox;
+        if (!bb || bb.isEmpty()) return;
+        [bb.min.x, bb.max.x].forEach(function (x) {
+          [bb.min.y, bb.max.y].forEach(function (y) {
+            [bb.min.z, bb.max.z].forEach(function (z) {
+              const corner = new THREE.Vector3(x, y, z).applyMatrix4(node.matrixWorld);
+              if (corner.x < minX) minX = corner.x;
+              if (corner.x > maxX) maxX = corner.x;
+              if (corner.z < minZ) minZ = corner.z;
+              if (corner.z > maxZ) maxZ = corner.z;
+            });
+          });
+        });
+      });
+    });
+    if (!Number.isFinite(minX)) return null;
+    return {
+      minX: minX, maxX: maxX, minZ: minZ, maxZ: maxZ,
+      width: maxX - minX, depth: maxZ - minZ
+    };
+  }
+
+  // Shift needed to bring bounds fully inside [-half, half] on both axes.
+  // fits=false when the footprint is larger than the grid itself.
+  function gridShiftForBounds(bounds, half) {
+    if (!bounds) return { dx: 0, dz: 0, fits: true, hit: false };
+    const fits = bounds.width <= half * 2 + GRID_EPSILON &&
+      bounds.depth <= half * 2 + GRID_EPSILON;
+    let dx = 0, dz = 0;
+    if (fits) {
+      if (bounds.minX < -half) dx = -half - bounds.minX;
+      else if (bounds.maxX > half) dx = half - bounds.maxX;
+      if (bounds.minZ < -half) dz = -half - bounds.minZ;
+      else if (bounds.maxZ > half) dz = half - bounds.maxZ;
+    }
+    return {
+      dx: dx, dz: dz, fits: fits,
+      hit: !fits || Math.abs(dx) > GRID_EPSILON || Math.abs(dz) > GRID_EPSILON
+    };
+  }
+
+  // Clamp a translation delta so bounds+delta stays inside the grid.
+  // Each axis clamps independently, so dragging slides along the edge.
+  // An oversize footprint may only move toward the grid centre.
+  function gridClampDelta(bounds, delta, half) {
+    if (!bounds) return { x: delta.x, z: delta.z, hit: false };
+    let x = delta.x, z = delta.z;
+    const minDx = -half - bounds.minX, maxDx = half - bounds.maxX;
+    const minDz = -half - bounds.minZ, maxDz = half - bounds.maxZ;
+    if (minDx <= maxDx) x = Math.min(maxDx, Math.max(minDx, x));
+    else {
+      const cx = (bounds.minX + bounds.maxX) / 2;
+      if (cx > 0) x = Math.min(x, 0); else if (cx < 0) x = Math.max(x, 0);
+    }
+    if (minDz <= maxDz) z = Math.min(maxDz, Math.max(minDz, z));
+    else {
+      const cz = (bounds.minZ + bounds.maxZ) / 2;
+      if (cz > 0) z = Math.min(z, 0); else if (cz < 0) z = Math.max(z, 0);
+    }
+    return {
+      x: x, z: z,
+      hit: Math.abs(x - delta.x) > GRID_EPSILON ||
+        Math.abs(z - delta.z) > GRID_EPSILON
+    };
+  }
+
   function initialize(sceneApi) {
     if (!sceneApi || !sceneApi.scene || !sceneApi.camera || !window.THREE) return;
     const THREE = window.THREE;
@@ -269,6 +351,204 @@
     let assemblyModel = window.SimulationAssembly
       ? window.SimulationAssembly.create({ name: "המכלול הראשי" })
       : null;
+
+
+    // ---- Grid bounds guard: no component leaves the 20 x 20 m grid ----
+    // Every path that moves/scales/rotates components goes through here:
+    // body drag and arrows clamp the delta (slide along the edge),
+    // rotation/size shift the whole connected assembly back inside or are
+    // rejected when larger than the grid, spawn/duplicate/connect/load/
+    // undo clamp as a unit so flange contact is never broken for bounds.
+    const GRID_HALF = Number.isFinite(sceneApi.gridHalfSize) && sceneApi.gridHalfSize > 0
+      ? sceneApi.gridHalfSize : GRID_HALF_SIZE;
+    let lastGridNoticeAt = 0;
+    let pendingGridNotice = "";
+    function gridNotice(message, force) {
+      const now = Date.now();
+      if (!force && now - lastGridNoticeAt < 1200) return false;
+      lastGridNoticeAt = now;
+      pendingGridNotice = message;
+      try { if (dockStatus) dockStatus.textContent = message; } catch (error) {}
+      return true;
+    }
+    function takeGridNotice() {
+      const message = pendingGridNotice;
+      pendingGridNotice = "";
+      return message;
+    }
+    // Connected assembly closure: fluid connections + fixed joints.
+    function boundsClosure(objects) {
+      const byId = new Map(getSceneComponents().map(function (object) {
+        return [String(object.userData.componentId), object];
+      }));
+      const adjacency = new Map();
+      function link(a, b) {
+        a = String(a); b = String(b);
+        if (!adjacency.has(a)) adjacency.set(a, new Set());
+        if (!adjacency.has(b)) adjacency.set(b, new Set());
+        adjacency.get(a).add(b);
+        adjacency.get(b).add(a);
+      }
+      if (window.SimulationConnectors) {
+        window.SimulationConnectors.getConnections().forEach(function (connection) {
+          link(connection.a.componentId, connection.b.componentId);
+        });
+      }
+      if (assemblyModel) {
+        const nodeById = new Map(assemblyModel.getNodes().map(function (node) {
+          return [node.id, node];
+        }));
+        assemblyModel.getJoints().forEach(function (joint) {
+          const a = nodeById.get(joint.a), b = nodeById.get(joint.b);
+          if (a && b && a.componentId && b.componentId) link(a.componentId, b.componentId);
+        });
+      }
+      const seen = new Set(), queue = [];
+      (objects || []).forEach(function (object) {
+        if (!object) return;
+        const id = String(object.userData.componentId);
+        if (!seen.has(id)) { seen.add(id); queue.push(id); }
+      });
+      while (queue.length) {
+        (adjacency.get(queue.shift()) || new Set()).forEach(function (id) {
+          if (!seen.has(id)) { seen.add(id); queue.push(id); }
+        });
+      }
+      const result = Array.from(seen).map(function (id) { return byId.get(id); })
+        .filter(Boolean);
+      (objects || []).forEach(function (object) {
+        if (object && !result.includes(object)) result.push(object);
+      });
+      return result;
+    }
+    function clampObjectsToGrid(objects, options) {
+      options = options || {};
+      const group = options.expand === false
+        ? (objects || []).filter(Boolean)
+        : boundsClosure(objects);
+      const bounds = gridFootprintBounds(group, THREE);
+      if (!bounds) return { ok: true, fits: true, shifted: false, hit: false, group: group };
+      const shift = gridShiftForBounds(bounds, GRID_HALF);
+      let dx = shift.dx, dz = shift.dz;
+      if (!shift.fits && options.centerIfOversize) {
+        dx = -(bounds.minX + bounds.maxX) / 2;
+        dz = -(bounds.minZ + bounds.maxZ) / 2;
+      }
+      if (dx || dz) {
+        group.forEach(function (object) {
+          object.position.x += dx;
+          object.position.z += dz;
+          object.updateMatrixWorld(true);
+        });
+      }
+      if (shift.hit && options.notify !== false) {
+        gridNotice(options.message ||
+          "הגעת לגבול הגריד — הרכיב נשאר בתוך הגריד.", options.forceNotice);
+      }
+      return {
+        ok: shift.fits, fits: shift.fits, shifted: !!(dx || dz),
+        hit: shift.hit, dx: dx, dz: dz, group: group, bounds: bounds
+      };
+    }
+    // Clamp every assembly in the scene as a unit (load / undo / redo).
+    function clampAllComponentsToGrid(options) {
+      options = options || {};
+      const remaining = new Set(getSceneComponents());
+      let shifted = false, oversize = false;
+      while (remaining.size) {
+        const first = remaining.values().next().value;
+        const group = boundsClosure([first]);
+        group.forEach(function (object) { remaining.delete(object); });
+        const result = clampObjectsToGrid(group, {
+          expand: false, centerIfOversize: true, notify: false
+        });
+        shifted = shifted || result.shifted;
+        oversize = oversize || !result.fits;
+      }
+      if (shifted && options.notify !== false) {
+        gridNotice(oversize
+          ? "רכיב גדול מהגריד מורכז בגריד; הקטן אותו כדי שייכנס כולו."
+          : "רכיבים שהיו מחוץ לגריד הוחזרו לתוך הגריד.", true);
+      }
+      return { shifted: shifted, oversize: oversize };
+    }
+    function captureGroupTransforms(group) {
+      return group.map(function (object) {
+        return {
+          object: object,
+          position: object.position.clone(),
+          quaternion: object.quaternion.clone(),
+          scale: object.scale.clone()
+        };
+      });
+    }
+    function restoreGroupTransforms(snapshots) {
+      snapshots.forEach(function (snapshot) {
+        snapshot.object.position.copy(snapshot.position);
+        snapshot.object.quaternion.copy(snapshot.quaternion);
+        snapshot.object.scale.copy(snapshot.scale);
+        snapshot.object.updateMatrixWorld(true);
+      });
+    }
+    // Run a rotation/size mutation under the guard: shift the whole
+    // connected assembly back inside, or reject (full restore) when the
+    // result is larger than the grid. A legacy oversize assembly may
+    // still shrink/rotate toward fitting, never grow further.
+    function guardedGridTransform(objects, mutate, options) {
+      options = options || {};
+      const group = boundsClosure(objects);
+      const before = captureGroupTransforms(group);
+      const beforeBounds = gridFootprintBounds(group, THREE);
+      const beforeExcess = beforeBounds
+        ? Math.max(0, beforeBounds.width - GRID_HALF * 2) +
+          Math.max(0, beforeBounds.depth - GRID_HALF * 2)
+        : 0;
+      mutate();
+      keepTransformGroupAboveFloor(group);
+      const bounds = gridFootprintBounds(group, THREE);
+      const fits = !bounds ||
+        (bounds.width <= GRID_HALF * 2 + GRID_EPSILON &&
+         bounds.depth <= GRID_HALF * 2 + GRID_EPSILON);
+      if (!fits) {
+        const excess = Math.max(0, bounds.width - GRID_HALF * 2) +
+          Math.max(0, bounds.depth - GRID_HALF * 2);
+        if (beforeExcess <= GRID_EPSILON || excess > beforeExcess + GRID_EPSILON) {
+          restoreGroupTransforms(before);
+          keepTransformGroupAboveFloor(group);
+          const message = options.oversizeMessage ||
+            "אי אפשר: הרכיב או המכלול גדול מהגריד (20×20 מ׳), ולכן השינוי בוטל.";
+          gridNotice(message, true);
+          return { ok: false, rejected: true, hit: true, message: message, group: group };
+        }
+        clampObjectsToGrid(group, {
+          expand: false, centerIfOversize: true, notify: false
+        });
+        gridNotice("הרכיב או המכלול עדיין גדול מהגריד; הקטן אותו כדי שייכנס כולו.");
+        return { ok: true, rejected: false, hit: true, group: group };
+      }
+      const result = clampObjectsToGrid(group, {
+        expand: false, message: options.boundaryMessage
+      });
+      return {
+        ok: true, rejected: false, hit: result.hit,
+        shifted: result.shifted, group: group
+      };
+    }
+    function groupCollidesWithExternal(group) {
+      const inGroup = new Set(group);
+      return group.some(function (object) {
+        const obbs = getComponentMeshObbs(object);
+        return getSceneComponents().some(function (other) {
+          if (inGroup.has(other)) return false;
+          const otherObbs = getComponentMeshObbs(other);
+          return obbs.some(function (a) {
+            return otherObbs.some(function (b) {
+              return obbsHaveMeaningfulOverlap(a, b);
+            });
+          });
+        });
+      });
+    }
 
     function syncAssemblyWithScene() {
       if (!assemblyModel || !window.SimulationAssembly) return null;
@@ -457,6 +737,10 @@
         if (window.SimulationConnectors) {
           window.SimulationConnectors.setConnections(data.connections, getSceneComponents());
         }
+        // Bounds guard: a restored snapshot can never place a component
+        // outside the grid. Clamping happens before the current snapshot
+        // is recaptured below, so it creates no extra undo step.
+        clampAllComponentsToGrid();
         syncAssemblyWithScene();
         if (data.editor) {
           if (["single", "direct", "all"].includes(data.editor.movementScope)) {
@@ -499,7 +783,8 @@
       redoStack.push(currentHistorySnapshot);
       if (redoStack.length > HISTORY_LIMIT) redoStack.shift();
       if (applyHistorySnapshot(target)) {
-        dockStatus.textContent = "הפעולה בוטלה.";
+        const gridMessage = takeGridNotice();
+        dockStatus.textContent = "הפעולה בוטלה." + (gridMessage ? " " + gridMessage : "");
         persistNow();
       }
       updateHistoryButtons();
@@ -512,7 +797,8 @@
       undoStack.push(currentHistorySnapshot);
       if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
       if (applyHistorySnapshot(target)) {
-        dockStatus.textContent = "הפעולה בוצעה שוב.";
+        const gridMessage = takeGridNotice();
+        dockStatus.textContent = "הפעולה בוצעה שוב." + (gridMessage ? " " + gridMessage : "");
         persistNow();
       }
       updateHistoryButtons();
@@ -702,6 +988,12 @@
         if (window.SimulationConnectors) {
           window.SimulationConnectors.setConnections(data && data.connections, getSceneComponents());
         }
+        // Bounds guard: legacy components saved outside the grid are
+        // shifted back inside as whole assemblies (flange contact kept).
+        const loadGridClamp = data
+          ? clampAllComponentsToGrid()
+          : { shifted: false, oversize: false };
+        const loadGridMessage = takeGridNotice();
         // Migrate older saved projects and ensure every live component has an assembly node.
         syncAssemblyWithScene();
         if (data && data.view && typeof sceneApi.setViewState === "function") {
@@ -729,6 +1021,10 @@
           status.textContent = "השמירה הראשית לא הייתה תקינה. נטענה גרסת שחזור קודמת.";
           const restored = await persistNow({ skipBackup: true });
           if (!restored) status.textContent = "גרסת השחזור נטענה, אך לא הצלחנו לשמור אותה כפרויקט הראשי. השאר את האפליקציה פתוחה ונסה שוב.";
+        } else if (loadGridClamp.shifted) {
+          await persistNow();
+          status.textContent = loadGridMessage ||
+            "רכיבים שהיו מחוץ לגריד הוחזרו לתוך הגריד ונשמרו.";
         } else {
           status.textContent = data ? "הפרויקט המקומי נטען בהצלחה." : "השמירה המקומית מוכנה.";
         }
@@ -795,8 +1091,6 @@
       '<div class="manual-dock-header">' +
         '<span class="manual-dock-heading"><strong>שליטה ידנית</strong><span id="manual-selected-name">רכיב נבחר</span></span>' +
         '<button type="button" id="manual-dock-center" aria-label="מרכז את הרכיב הנבחר במסך">מרכז</button>' +
-        '<button type="button" id="manual-dock-undo" aria-label="ביטול פעולה אחרונה" disabled>↩ ביטול</button>' +
-        '<button type="button" id="manual-dock-redo" aria-label="חזרה על פעולה שבוטלה" disabled>↪ חזרה</button>' +
         '<div class="manual-dock-tabs" role="tablist" aria-label="מדורי שליטה">' +
           '<button type="button" role="tab" data-dock-tab="move" aria-selected="false">הזזה</button>' +
           '<button type="button" role="tab" data-dock-tab="rotate" aria-selected="false">סיבוב</button>' +
@@ -866,8 +1160,19 @@
     // interaction never opens/closes it, and menu touches never reach the
     // canvas (no camera move, no component drag from the menu).
     const manualDockCenter = controlDock.querySelector("#manual-dock-center");
-    undoButton = controlDock.querySelector("#manual-dock-undo");
-    redoButton = controlDock.querySelector("#manual-dock-redo");
+    // Undo/redo live OUTSIDE the manual-control dock (user request): a
+    // separate fixed floating control, always visible in the workspace
+    // regardless of selection or menu open/closed/hidden state.
+    const historyControls = document.createElement("section");
+    historyControls.id = "history-controls";
+    historyControls.dir = "rtl";
+    historyControls.setAttribute("aria-label", "ביטול וחזרה");
+    historyControls.setAttribute("data-no-camera-gesture", "");
+    historyControls.innerHTML =
+      '<button type="button" id="manual-dock-undo" aria-label="ביטול פעולה אחרונה" disabled>↩ ביטול</button>' +
+      '<button type="button" id="manual-dock-redo" aria-label="חזרה על פעולה שבוטלה" disabled>↪ חזרה</button>';
+    undoButton = historyControls.querySelector("#manual-dock-undo");
+    redoButton = historyControls.querySelector("#manual-dock-redo");
     const manualDockToggle = controlDock.querySelector("#manual-dock-toggle");
     const manualDockClose = controlDock.querySelector("#manual-dock-close");
     const dockTabButtons = Array.from(controlDock.querySelectorAll("[data-dock-tab]"));
@@ -886,9 +1191,10 @@
     dockReopenPill.setAttribute("aria-label", "פתח תפריט");
     dockReopenPill.setAttribute("data-no-camera-gesture", "");
     function renderDockVisibility() {
-      const hasHistory = undoStack.length > 0 || redoStack.length > 0;
-      controlDock.hidden = dockHiddenByUser || (!selected && !hasHistory);
-      dockReopenPill.hidden = !dockHiddenByUser || (!selected && !hasHistory);
+      // Undo/redo are outside the dock and always visible, so the dock
+      // itself only follows selection + the user's X close.
+      controlDock.hidden = dockHiddenByUser || !selected;
+      dockReopenPill.hidden = !dockHiddenByUser || !selected;
     }
     function saveDockState() {
       try {
@@ -959,9 +1265,12 @@
         type === "wheel" || type.indexOf("touch") === 0 ? { passive: true } : false);
       dockReopenPill.addEventListener(type, function (event) { event.stopPropagation(); },
         type === "wheel" || type.indexOf("touch") === 0 ? { passive: true } : false);
+      historyControls.addEventListener(type, function (event) { event.stopPropagation(); },
+        type === "wheel" || type.indexOf("touch") === 0 ? { passive: true } : false);
     });
     workspace.appendChild(controlDock);
     workspace.appendChild(dockReopenPill);
+    workspace.appendChild(historyControls);
     const connectionManager = document.createElement("section");
     connectionManager.id = "selected-component-connections";
     connectionManager.dir = "rtl";
@@ -1040,23 +1349,42 @@
       }
       const targetName = match.candidate.userData.displayName || "רכיב";
       if (!window.confirm("לחבר את " + (selected.userData.displayName || "הרכיב") + " אל " + targetName + "?")) return;
-      const initialTransform = captureComponentTransform(selected);
+      // Snapshot both sides: bounds clamping may shift the target
+      // assembly too, and any failure must restore everyone.
+      const assemblyBefore = captureGroupTransforms(
+        boundsClosure([selected, match.candidate]));
       if (!alignFaceToFace(match, true)) {
-        restoreComponentTransform(selected, initialTransform);
+        restoreGroupTransforms(assemblyBefore);
         dockStatus.textContent = "לא ניתן ליצור חיבור אמיתי פנים־אל־פנים בנקודה זו (ייתכן שהרכיב ירד מתחת לרצפה). לא נוצר חיבור.";
         return;
       }
-      if (hasExternalComponentCollision(selected, match.candidate)) {
-        restoreComponentTransform(selected, initialTransform);
+      // Bounds guard: shift the whole would-be assembly inside as one
+      // unit (flange faces stay touching); reject if larger than grid.
+      const gridResult = clampObjectsToGrid([selected, match.candidate], {
+        message: "המכלול המחובר הוזז כולו לתוך הגריד, בלי לשבור את מגע האוגנים."
+      });
+      if (!gridResult.fits) {
+        restoreGroupTransforms(assemblyBefore);
+        takeGridNotice();
+        dockStatus.textContent = "אי אפשר לחבר כאן: המכלול המחובר גדול מהגריד (20×20 מ׳), ולכן החיבור בוטל.";
+        return;
+      }
+      const gridMessage = takeGridNotice();
+      const collides = gridResult.shifted
+        ? groupCollidesWithExternal(gridResult.group)
+        : hasExternalComponentCollision(selected, match.candidate);
+      if (collides) {
+        restoreGroupTransforms(assemblyBefore);
         dockStatus.textContent = "החיבור בוטל: המסלול יוצר התנגשות ברכיב אחר.";
         return;
       }
       if (!window.SimulationConnectors.registerConnection(selected, match)) {
-        restoreComponentTransform(selected, initialTransform);
+        restoreGroupTransforms(assemblyBefore);
         dockStatus.textContent = "החיבור לא נוצר. ייתכן שנקודת החיבור כבר תפוסה.";
         return;
       }
-      dockStatus.textContent = "החיבור נוצר ונשמר.";
+      dockStatus.textContent = "החיבור נוצר ונשמר." +
+        (gridMessage ? " " + gridMessage : "");
       updateProperties();
       if (selectionBox) selectionBox.update();
       updateGizmo();
@@ -1436,8 +1764,18 @@
     }
 
     function moveTransformGroup(objects, delta) {
-      objects.forEach(function (object) { object.position.add(delta); });
+      // Bounds guard: clamp the delta per axis against the moving
+      // group's full footprint, so arrows/position edits stop at the
+      // grid edge and slide along it instead of escaping.
+      const clamped = gridClampDelta(
+        gridFootprintBounds(objects, THREE), delta, GRID_HALF);
+      const applied = new THREE.Vector3(clamped.x, delta.y, clamped.z);
+      objects.forEach(function (object) { object.position.add(applied); });
       keepTransformGroupAboveFloor(objects);
+      if (clamped.hit) {
+        gridNotice("הגעת לגבול הגריד — הרכיב נשאר בתוך הגריד.");
+      }
+      return clamped;
     }
 
     function rotateTransformGroup(objects, radians) {
@@ -1464,11 +1802,18 @@
     function applyManualChange(message) {
       if (!selected) return;
       enforceFloorClearance(selected);
+      // Final safety net for every menu edit: the selected assembly can
+      // never be left outside the grid, whatever path produced the edit.
+      const gridClamp = clampObjectsToGrid([selected], { notify: false });
+      if (gridClamp.shifted) {
+        gridNotice("הגעת לגבול הגריד — הרכיב נשאר בתוך הגריד.");
+      }
       updateProperties();
       if (selectionBox) selectionBox.update();
       updateGizmo();
       refreshManualDock();
-      dockStatus.textContent = message;
+      const gridMessage = takeGridNotice();
+      dockStatus.textContent = gridMessage ? message + " " + gridMessage : message;
       scheduleSave();
     }
     // Manual movement is translation only: never auto-rotate, resize or
@@ -1559,14 +1904,20 @@
           0.05,
           20
         );
-        selected.scale.y = nextScaleY;
-
-        selected.updateMatrixWorld(true);
-        const afterBounds = new THREE.Box3().setFromObject(selected);
-        if (Number.isFinite(afterBounds.min.y)) {
-          selected.position.y -= afterBounds.min.y;
-        }
-
+        const result = guardedGridTransform([selected], function () {
+          selected.scale.y = nextScaleY;
+          selected.updateMatrixWorld(true);
+          const afterBounds = new THREE.Box3().setFromObject(selected);
+          if (Number.isFinite(afterBounds.min.y)) {
+            selected.position.y -= afterBounds.min.y;
+          }
+        }, { oversizeMessage: "אי אפשר להגדיל יותר: הרכיב יחרוג מהגריד (20×20 מ׳)." });
+      if (!result.ok) {
+        takeGridNotice();
+        refreshManualDock();
+        dockStatus.textContent = result.message;
+        return;
+      }
         applyManualChange("גובה הרכיב עודכן; הבסיס נשאר צמוד לרצפה.");
       });
     });
@@ -1606,8 +1957,16 @@
     function applyRotationDelta(deltaDegrees) {
       if (!selected) return;
       if (rotationLocked()) { rejectConnectedEdit(); syncRotationControls(); return; }
-      rotateTransformGroup(getTransformTargets(rotationScope),
-        THREE.MathUtils.degToRad(deltaDegrees));
+      const targets = getTransformTargets(rotationScope);
+      const result = guardedGridTransform(targets, function () {
+        rotateTransformGroup(targets, THREE.MathUtils.degToRad(deltaDegrees));
+      }, { oversizeMessage: "אי אפשר לסובב כך: המכלול גדול מהגריד (20×20 מ׳) בזווית הזו, ולכן הסיבוב בוטל." });
+      if (!result.ok) {
+        takeGridNotice();
+        refreshManualDock();
+        dockStatus.textContent = result.message;
+        return;
+      }
       applyManualChange((rotationScope === "single"
         ? "הסיבוב עודכן ל־" : "הקבוצה הסתובבה ל־") +
         Math.round(selectedYawDegrees()) + "°.");
@@ -1617,8 +1976,16 @@
       if (rotationLocked()) { rejectConnectedEdit(); syncRotationControls(); return; }
       const target = THREE.MathUtils.clamp(targetDegrees, -180, 180);
       const delta = normalizeDegrees(target - selectedYawDegrees());
-      rotateTransformGroup(getTransformTargets(rotationScope),
-        THREE.MathUtils.degToRad(delta));
+      const targets = getTransformTargets(rotationScope);
+      const result = guardedGridTransform(targets, function () {
+        rotateTransformGroup(targets, THREE.MathUtils.degToRad(delta));
+      }, { oversizeMessage: "אי אפשר לסובב כך: המכלול גדול מהגריד (20×20 מ׳) בזווית הזו, ולכן הסיבוב בוטל." });
+      if (!result.ok) {
+        takeGridNotice();
+        refreshManualDock();
+        dockStatus.textContent = result.message;
+        return;
+      }
       applyManualChange("זווית הסיבוב: " + Math.round(target) + "°.");
     }
     controlDock.querySelectorAll("[data-rotate]").forEach(function (button) {
@@ -1649,8 +2016,17 @@
         if (!selected) return;
         if (isComponentConnected(selected)) return rejectConnectedEdit();
         const factor = button.dataset.scale === "up" ? 1.05 : 0.95;
-        selected.scale.multiplyScalar(factor);
-        updateDimensionReadout();
+        const result = guardedGridTransform([selected], function () {
+          selected.scale.multiplyScalar(factor);
+          updateDimensionReadout();
+        }, { oversizeMessage: "אי אפשר להגדיל יותר: הרכיב יחרוג מהגריד (20×20 מ׳)." });
+        if (!result.ok) {
+          takeGridNotice();
+          updateDimensionReadout();
+          refreshManualDock();
+          dockStatus.textContent = result.message;
+          return;
+        }
         applyManualChange("גודל הרכיב עודכן.");
       });
     });
@@ -1660,8 +2036,17 @@
       const target = Number(scaleRange.value) / 100;
       const current = (selected.scale.x + selected.scale.y + selected.scale.z) / 3;
       const factor = target / Math.max(0.001, current);
-      selected.scale.multiplyScalar(factor);
-      updateDimensionReadout();
+      const result = guardedGridTransform([selected], function () {
+        selected.scale.multiplyScalar(factor);
+        updateDimensionReadout();
+      }, { oversizeMessage: "אי אפשר להגדיל יותר: הרכיב יחרוג מהגריד (20×20 מ׳)." });
+      if (!result.ok) {
+        takeGridNotice();
+        updateDimensionReadout();
+        refreshManualDock();
+        dockStatus.textContent = result.message;
+        return;
+      }
       applyManualChange("גודל הרכיב עודכן.");
     });
 
@@ -1703,17 +2088,26 @@
         syncPipeControls();
         return;
       }
-      if (kind === "length") {
-        selected.scale.x = THREE.MathUtils.clamp(value, 0.4, 6) / 2;
+      const result = guardedGridTransform([selected], function () {
+        if (kind === "length") {
+          selected.scale.x = THREE.MathUtils.clamp(value, 0.4, 6) / 2;
+        } else if (kind === "diameter") {
+          const scale = THREE.MathUtils.clamp(value, 0.1, 0.8) / 0.26;
+          selected.scale.y = scale;
+          selected.scale.z = scale;
+        }
         updateDimensionReadout();
-        applyManualChange("אורך הצינור: " + pipeLengthMeters().toFixed(2) + " מ׳.");
-      } else if (kind === "diameter") {
-        const scale = THREE.MathUtils.clamp(value, 0.1, 0.8) / 0.26;
-        selected.scale.y = scale;
-        selected.scale.z = scale;
+      }, { oversizeMessage: "אי אפשר להגדיל יותר: הצינור יחרוג מהגריד (20×20 מ׳)." });
+      if (!result.ok) {
+        takeGridNotice();
         updateDimensionReadout();
-        applyManualChange("קוטר הצינור: " + pipeDiameterMeters().toFixed(2) + " מ׳.");
+        refreshManualDock();
+        dockStatus.textContent = result.message;
+        return;
       }
+      applyManualChange(kind === "length"
+        ? "אורך הצינור: " + pipeLengthMeters().toFixed(2) + " מ׳."
+        : "קוטר הצינור: " + pipeDiameterMeters().toFixed(2) + " מ׳.");
     }
     pipeLengthRange.addEventListener("input", function () { applyPipeControl("length", Number(pipeLengthRange.value)); });
     pipeDiameterRange.addEventListener("input", function () { applyPipeControl("diameter", Number(pipeDiameterRange.value)); });
@@ -1804,8 +2198,15 @@
       sceneApi.scene.add(copy);
       count += 1;
       enforceFloorClearance(copy);
+      // Bounds guard: a copy near the edge is shifted back inside.
+      clampObjectsToGrid([copy], {
+        centerIfOversize: true,
+        message: "העותק הוזז לתוך הגריד — אין מקום מחוץ לגבול."
+      });
+      const gridMessage = takeGridNotice();
       selectObject(copy);
-      dockStatus.textContent = (copy.userData.displayName || "הרכיב") + " שוכפל. החיבורים לא הועתקו.";
+      dockStatus.textContent = (copy.userData.displayName || "הרכיב") + " שוכפל. החיבורים לא הועתקו." +
+        (gridMessage ? " " + gridMessage : "");
       persistNow();
       refreshComponentManager();
     }
@@ -2222,12 +2623,15 @@
               startClient: { x: event.clientX, y: event.clientY },
               offset: selected.position.clone().sub(point),
               startPosition: selected.position.clone(),
-              groupTransforms: getTransformTargets(movementScope).map(function (object) { return { object: object, position: object.position.clone() }; })
+              groupTransforms: getTransformTargets(movementScope).map(function (object) { return { object: object, position: object.position.clone() }; }),
+              startBounds: null
             };
           }
         }
       }
       if (!dragState) return;
+      dragState.startBounds = gridFootprintBounds(
+        dragState.groupTransforms.map(function (item) { return item.object; }), THREE);
       dragState.initialTransform = captureComponentTransform(selected);
       window.__simulationComponentDragging = true;
       pointerStart = null;
@@ -2240,16 +2644,23 @@
       if (dragState.mode === "freeMove") {
         const point = new THREE.Vector3();
         if (makeRay(event).ray.intersectPlane(dragState.plane, point)) {
-          const targetPosition = new THREE.Vector3(
-            THREE.MathUtils.clamp(point.x + dragState.offset.x, -50, 50),
-            dragState.startPosition.y,
-            THREE.MathUtils.clamp(point.z + dragState.offset.z, -50, 50)
+          const desiredDelta = new THREE.Vector3(
+            point.x + dragState.offset.x - dragState.startPosition.x,
+            0,
+            point.z + dragState.offset.z - dragState.startPosition.z
           );
-          const delta = targetPosition.sub(dragState.startPosition);
+          // Bounds guard, live: clamp the drag delta per axis against
+          // the group's full footprint at drag start, so the component
+          // stops at the grid edge and slides along it, never escaping.
+          const clamped = gridClampDelta(dragState.startBounds, desiredDelta, GRID_HALF);
+          const delta = new THREE.Vector3(clamped.x, 0, clamped.z);
           // Translation only: positions move, quaternion and scale never
           // change during a manual drag.
           dragState.groupTransforms.forEach(function (item) { item.object.position.copy(item.position).add(delta); });
           keepTransformGroupAboveFloor(dragState.groupTransforms.map(function (item) { return item.object; }));
+          if (clamped.hit) {
+            gridNotice("הגעת לגבול הגריד — הרכיב נשאר בתוך הגריד.");
+          }
         }
       }
       enforceFloorClearance(selected);
@@ -2273,6 +2684,7 @@
             event.clientY - completedDrag.startClient.y)
         : 99;
       if (tapMoved <= 7) {
+        takeGridNotice();
         window.__simulationComponentDragging = false;
         if (completedDrag.initialTransform && selected) {
           restoreComponentTransform(selected, completedDrag.initialTransform);
@@ -2285,12 +2697,22 @@
         refreshManualDock();
         return;
       }
+      // Safety net: the dragged group is clamped inside as a unit even
+      // if a joint solver moved a partner during the drag.
+      const gridClamp = clampObjectsToGrid(
+        completedDrag.groupTransforms.map(function (item) { return item.object; }),
+        { notify: false });
+      if (gridClamp.shifted) {
+        gridNotice("הגעת לגבול הגריד — הרכיב נשאר בתוך הגריד.");
+      }
       const snapMessage = movementScope === "single" && !activeAssemblyId && !isComponentConnected(selected)
         ? finalizeSnapping()
         : "ההזזה הסתיימה. הקשרים הקיימים נשמרו.";
       enforceFloorClearance(selected);
       window.__simulationComponentDragging = false;
-      dockStatus.textContent = snapMessage;
+      const gridMessage = takeGridNotice();
+      dockStatus.textContent = gridMessage
+        ? snapMessage + " " + gridMessage : snapMessage;
       updateProperties();
       refreshManualDock();
       scheduleSave();
@@ -2776,12 +3198,19 @@
         );
         sceneApi.scene.add(object);
         enforceFloorClearance(object);
+        // Bounds guard: spawn follows the camera target, which may sit
+        // outside the grid; the new component is shifted back inside.
+        clampObjectsToGrid([object], {
+          centerIfOversize: true,
+          message: "הרכיב החדש הוזז לתוך הגריד."
+        });
+        const gridMessage = takeGridNotice();
         status.textContent = object.userData.displayName + " נוסף למרכז אזור העבודה.";
         selectObject(object);
         if (typeof sceneApi.focusOn === "function") sceneApi.focusOn(object);
         // Persist newly created components immediately instead of waiting for the debounce.
-        status.textContent = "שומר את הפרויקט...";
-        if (selected) dockStatus.textContent = "שומר את הפרויקט...";
+        status.textContent = gridMessage || "שומר את הפרויקט...";
+        if (selected) dockStatus.textContent = gridMessage || "שומר את הפרויקט...";
         persistNow();
         refreshComponentManager();
       });
@@ -2828,8 +3257,10 @@
         const value = Number(input.value);
         if (!Number.isFinite(value)) return updateProperties();
         const delta = new THREE.Vector3();
-        delta[axis] = Math.max(-50, Math.min(50, value)) - selected.position[axis];
+        delta[axis] = value - selected.position[axis];
         moveTransformGroup(getTransformTargets(movementScope), delta);
+        const gridMessage = takeGridNotice();
+        if (gridMessage) dockStatus.textContent = gridMessage;
         enforceFloorClearance(selected);
         if (selectionBox) selectionBox.update();
         updateGizmo();
@@ -2845,12 +3276,20 @@
       const base = selected.userData.baseDimensions || {};
       if (!Number.isFinite(value) || value <= 0 || !base[key]) return updateProperties();
       const factor = value / base[key];
-      if (key === "height") selected.scale.y = factor;
-      else if (key === "width") selected.scale.z = factor;
-      else if (key === "length") selected.scale.x = factor;
-      else if (key === "diameter" || key === "nominalDiameter") {
-        selected.scale.y = factor;
-        selected.scale.z = factor;
+      const result = guardedGridTransform([selected], function () {
+        if (key === "height") selected.scale.y = factor;
+        else if (key === "width") selected.scale.z = factor;
+        else if (key === "length") selected.scale.x = factor;
+        else if (key === "diameter" || key === "nominalDiameter") {
+          selected.scale.y = factor;
+          selected.scale.z = factor;
+        }
+      }, { oversizeMessage: "אי אפשר להגדיל יותר: הרכיב יחרוג מהגריד (20×20 מ׳)." });
+      if (!result.ok) {
+        takeGridNotice();
+        dockStatus.textContent = result.message;
+        updateProperties();
+        return;
       }
       enforceFloorClearance(selected);
       updateDimensionReadout();
@@ -2868,6 +3307,7 @@
       }));
       const nodes = assemblyModel.getNodes();
       const nodeById = new Map(nodes.map(function (node) { return [node.id, node]; }));
+      const jointObjects = [];
       sceneApi.scene.updateMatrixWorld(true);
       assemblyModel.getJoints().forEach(function (joint) {
         if (joint.type !== "fixed" || !joint.properties ||
@@ -2883,7 +3323,15 @@
         const desiredWorld = new THREE.Matrix4().multiplyMatrices(objectA.matrixWorld, relative);
         desiredWorld.decompose(objectB.position, objectB.quaternion, objectB.scale);
         objectB.updateMatrixWorld(true);
+        jointObjects.push(objectA, objectB);
       });
+      // Bounds guard: a solved joint partner can never sit outside the
+      // grid; the whole closure shifts as one unit, preserving the
+      // relative transform the solver just applied.
+      if (jointObjects.length) {
+        clampObjectsToGrid(jointObjects, { notify: false });
+        takeGridNotice();
+      }
     }
 
     const originalRender = sceneApi.renderer.render.bind(sceneApi.renderer);
@@ -2904,5 +3352,15 @@
     });
   }
 
-  window.SimulationComponents = { catalog: CATALOG, initialize: initialize };
+  window.SimulationComponents = {
+    catalog: CATALOG,
+    initialize: initialize,
+    // Exposed for Node math tests of the grid bounds guard.
+    _gridBounds: {
+      halfSize: GRID_HALF_SIZE,
+      footprintBounds: gridFootprintBounds,
+      shiftForBounds: gridShiftForBounds,
+      clampDelta: gridClampDelta
+    }
+  };
 })();
