@@ -66,11 +66,11 @@
       part(new THREE.CylinderGeometry(0.075, 0.075, 0.012, 24), dark, 0, 0.022, 0);
       group.userData.dimensions = { diameter: 1.24, height: 2.18, unit: "m" };
     } else if (type === "pipe") {
-      part(new THREE.CylinderGeometry(0.13, 0.13, 1.84, 24), metal, 0, 0.18, 0).rotation.z = Math.PI / 2;
-      [-0.88, 0.88].forEach(function (x) {
+      part(new THREE.CylinderGeometry(0.13, 0.13, 2, 24), metal, 0, 0.18, 0).rotation.z = Math.PI / 2;
+      [-0.96, 0.96].forEach(function (x) {
         part(new THREE.CylinderGeometry(0.2, 0.2, 0.08, 24), accent, x, 0.18, 0).rotation.z = Math.PI / 2;
       });
-      group.userData.dimensions = { length: 1.84, diameter: 0.26, unit: "m" };
+      group.userData.dimensions = { length: 2, diameter: 0.26, unit: "m" };
     } else if (type === "valve") {
       part(new THREE.CylinderGeometry(0.16, 0.16, 0.72, 24), metal, 0, 0.18, 0).rotation.z = Math.PI / 2;
       part(new THREE.SphereGeometry(0.29, 24, 16), accent, 0, 0.18, 0);
@@ -105,7 +105,7 @@
         { x: 0, y: 1.02, z: -0.8775, dx: 0, dy: 0, dz: -1, kind: "fluid" },
         { x: 0, y: 0.022, z: 0, dx: 0, dy: -1, dz: 0, kind: "fluid" }
       ],
-      pipe: [{ x: -0.92, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 0.92, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }],
+      pipe: [{ x: -1.0, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 1.0, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }],
       valve: [{ x: -0.4, y: 0.18, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 0.4, y: 0.18, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }],
       pump: [{ x: -1.05, y: 0.35, z: 0, dx: -1, dy: 0, dz: 0, kind: "fluid" }, { x: 0.82, y: 0.35, z: 0, dx: 1, dy: 0, dz: 0, kind: "fluid" }]
     };
