@@ -13,7 +13,7 @@
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xc7d0d7);
-    scene.fog = new THREE.Fog(0xc7d0d7, 30, 78);
+    // No fog: engineering view stays sharp at every distance.
 
     const initialCamera = new THREE.Vector3(3, 3, 5);
     const canvas = document.createElement("canvas");
