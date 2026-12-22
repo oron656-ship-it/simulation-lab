@@ -1089,11 +1089,24 @@
       button.addEventListener("click", function () {
         if (!selected) return;
         const direction = button.getAttribute("data-move");
-        const axis = direction.charAt(0) === "x" ? "z" : "x";
-        const stepDirection = direction.endsWith("+") ? 1 : -1;
-        const localXDirection = axis === "x" && getTransformSpace() === "local" ? -1 : 1;
+        // Arrows are screen-relative: right/left follow the camera's right
+        // vector and forward/back follow where the camera is looking, both
+        // projected onto the ground plane. This keeps ▲ forward, ▼ back,
+        // ◀ left and ▶ right on screen at any camera angle.
+        const cameraForward = new THREE.Vector3();
+        sceneApi.camera.getWorldDirection(cameraForward);
+        cameraForward.y = 0;
+        if (cameraForward.lengthSq() < 0.000001) cameraForward.set(0, 0, -1);
+        cameraForward.normalize();
+        const cameraRight = new THREE.Vector3()
+          .crossVectors(cameraForward, new THREE.Vector3(0, 1, 0))
+          .normalize();
         const delta = new THREE.Vector3();
-        delta[axis] = stepDirection * localXDirection * manualStep;
+        if (direction === "x+") delta.copy(cameraRight);
+        else if (direction === "x-") delta.copy(cameraRight).negate();
+        else if (direction === "z-") delta.copy(cameraForward);
+        else if (direction === "z+") delta.copy(cameraForward).negate();
+        delta.multiplyScalar(manualStep);
         const initialTransform = captureComponentTransform(selected);
         moveTransformGroup(getTransformTargets(movementScope), delta);
         const connectionMessage = movementScope === "single"

@@ -1,13 +1,13 @@
 /* Offline application shell cache. Bump CACHE_VERSION when app assets change. */
 "use strict";
 
-const CACHE_VERSION = "simulation-lab-main-shell-v25-camera-menu-gesture-fix";
+const CACHE_VERSION = "simulation-lab-main-shell-v26-screen-relative-dpad";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.json",
   "./styles.css?v=joystick-edge-1",
-  "./manual-controls.css?v=restore-movement-layout-update-label-1",
+  "./manual-controls.css?v=screen-relative-dpad-1",
   "./js/viewport.js?v=landscape-layout-1",
   "./js/vendor/three.min.js?v=three-0.160.0-local",
   "./js/axes.js?v=axes-bidirectional-lines-6",
@@ -17,10 +17,10 @@ const APP_SHELL = [
   "./js/storage.js?v=safari-idb-save-2",
   "./js/connectors.js?v=selective-end-reconnect-1",
   "./js/connection-visuals.js?v=connection-visuals-stage1-1",
-  "./js/components.js?v=assembly-selection-sync-2",
+  "./js/components.js?v=screen-relative-dpad-1",
   "./js/assembly.js?v=assembly-core-1",
   "./js/main.js?v=local-storage-autosave-1",
-  "./js/register-sw.js?v=sw-cleanup-1"
+  "./js/register-sw.js?v=sw-update-timestamp-2"
 ];
 
 self.addEventListener("install", function (event) {
