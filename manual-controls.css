@@ -16,7 +16,9 @@
 .manual-dock-layout { display:grid; grid-template-columns:minmax(130px, .9fr) minmax(180px, 1.1fr); gap:12px; }
 .manual-dock-left, .manual-dock-right { min-width:0; }
 .manual-dock-left > strong, .manual-control-group > strong, .manual-scale > strong { display:block; margin-bottom:7px; font-size:13px; }
-.manual-dpad { display:grid; grid-template-columns:repeat(3, minmax(34px, 1fr)); grid-template-rows:repeat(3, 38px); gap:5px; }
+/* The dock is RTL, but the arrow pad is a physical direction pad:
+   ◀ must sit on the left and ▶ on the right. */
+.manual-dpad { direction:ltr; display:grid; grid-template-columns:repeat(3, minmax(34px, 1fr)); grid-template-rows:repeat(3, 38px); gap:5px; }
 .manual-dpad button, #manual-control-dock button {
   min-width:0; border:1px solid #3a5068; border-radius:10px;
   background:linear-gradient(145deg,#26384c,#172332); color:#f3f7fb;
