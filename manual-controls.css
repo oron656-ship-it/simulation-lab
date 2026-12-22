@@ -903,3 +903,60 @@
 @media (prefers-reduced-motion: reduce) {
   #workspace #history-controls { transition: none !important; }
 }
+
+/* ==== v42: one angle number 0°–359°, big rotation buttons ============
+   Fixed bottom dock unchanged; the rotate tab is one compact action
+   area: main row, preset row, and an exact editor opened from the big
+   angle number. No animation (Reduce Motion safe). */
+#manual-control-dock [data-dock-panel="rotate"]:not([hidden]) {
+  display: block !important; width: 100%; min-width: 0;
+}
+#manual-control-dock #rotation-controls {
+  min-width: 0; width: min(100%, 680px); margin-inline: auto;
+  display: grid; gap: 6px;
+}
+#rotation-controls .rotation-main-row {
+  display: grid; grid-template-columns: 1fr 1fr 1.35fr 1fr 1fr; gap: 6px;
+}
+#rotation-controls .rotation-main-row button {
+  min-width: 44px; min-height: 52px !important; padding: 4px 2px !important;
+  font-size: 16px !important; font-weight: 800; touch-action: manipulation;
+  white-space: nowrap;
+}
+#rotation-controls #rotation-angle-value {
+  min-height: 52px !important; font-size: 26px !important; font-weight: 900;
+  color: #bfe3ff; border-color: #249cff !important; background: #123a5c !important;
+}
+#rotation-controls .rotation-preset-row {
+  display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px;
+}
+#rotation-controls .rotation-preset-row button {
+  min-width: 44px; min-height: 44px !important; padding: 4px 2px !important;
+  font-size: 14px !important; font-weight: 700; touch-action: manipulation;
+}
+#rotation-controls .rotation-preset-row button[aria-pressed="true"] {
+  border-color: #249cff !important; background: #174d7d !important; color: #fff;
+}
+#rotation-exact-editor {
+  display: grid; grid-template-columns: auto 76px 1fr; align-items: center; gap: 8px;
+}
+#rotation-exact-editor[hidden] { display: none !important; }
+#rotation-exact-editor label { direction: rtl; font-size: 13px; font-weight: 700; }
+#rotation-exact-editor input[type="number"] {
+  min-width: 64px; min-height: 44px; padding: 4px 6px; text-align: center;
+  border: 1px solid #3a5068; border-radius: 10px;
+  background: #172332; color: #f3f7fb; font: inherit; font-size: 18px; font-weight: 800;
+}
+#rotation-exact-editor input[type="range"] {
+  direction: ltr; width: 100%; min-height: 44px; margin: 0; accent-color: #249cff;
+  touch-action: none;
+}
+#rotation-note { text-align: center; }
+@media (max-width: 560px) {
+  #rotation-controls .rotation-preset-row { grid-template-columns: repeat(4, 1fr); }
+  #rotation-controls .rotation-main-row button { font-size: 14px !important; }
+  #rotation-controls #rotation-angle-value { font-size: 23px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #rotation-controls button, #rotation-exact-editor input { transition: none !important; }
+}

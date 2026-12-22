@@ -479,6 +479,61 @@
     });
   }
 
+  // ---- Stable relative drag mapping (v41, pure, Node-testable) ----
+  // The old drag intersected the finger ray with a horizontal plane at
+  // selected.position.y. Touching the top/edge of a tall component put
+  // that intersection metres behind it, and at a low camera angle a
+  // 10 px vertical finger move could move the component metres (the
+  // component "escaped"). Relative screen-to-world mapping has no
+  // absolute grab point to jump from: zero finger delta is exactly zero
+  // world delta, and sensitivity is capped at low camera angles.
+  const STABLE_DRAG_DEADZONE_PX = 6;
+  const STABLE_DRAG_MIN_VERTICAL_SINE = 0.5; // cap vertical gain at 2x
+  function stableDragBasis(camera, THREE) {
+    camera.updateMatrixWorld(true);
+    const right = new THREE.Vector3(1, 0, 0)
+      .applyQuaternion(camera.quaternion);
+    right.y = 0;
+    if (right.lengthSq() < 1e-8) right.set(1, 0, 0);
+    right.normalize();
+    const forward = camera.getWorldDirection(new THREE.Vector3());
+    const groundForward = new THREE.Vector3(forward.x, 0, forward.z);
+    if (groundForward.lengthSq() < 1e-8) {
+      groundForward.set(-right.z, 0, right.x);
+    }
+    groundForward.normalize();
+    return {
+      right: right,
+      groundForward: groundForward,
+      // Sine of camera elevation: 1 looking straight down, ~0 at horizon.
+      verticalSine: Math.min(1, Math.abs(forward.y))
+    };
+  }
+  function stableDragDelta(startClient, currentClient, basis,
+      metersPerPixel) {
+    let dx = currentClient.x - startClient.x;
+    let dy = currentClient.y - startClient.y;
+    const distancePx = Math.hypot(dx, dy);
+    if (!(distancePx > STABLE_DRAG_DEADZONE_PX) ||
+        !(metersPerPixel > 0) || !basis) {
+      return { x: 0, z: 0, active: false };
+    }
+    // Subtractive deadzone: crossing it starts from zero, never jumps.
+    const scale = (distancePx - STABLE_DRAG_DEADZONE_PX) / distancePx;
+    dx *= scale; dy *= scale;
+    const verticalMetersPerPixel = metersPerPixel /
+      Math.max(STABLE_DRAG_MIN_VERTICAL_SINE, basis.verticalSine || 0);
+    // Screen right -> camera right on the ground. Screen down -> toward
+    // the camera on the ground (-groundForward), with capped gain.
+    return {
+      x: basis.right.x * dx * metersPerPixel -
+        basis.groundForward.x * dy * verticalMetersPerPixel,
+      z: basis.right.z * dx * metersPerPixel -
+        basis.groundForward.z * dy * verticalMetersPerPixel,
+      active: true
+    };
+  }
+
   // ---- One straight connection axis (pure, also used by Node tests) ----
   // Port centreline heights differ a lot by design (tank side port
   // y=1.01 m, pipe 0.20 m, valve 0.29 m, pump 0.31 m at base scale, and
@@ -609,6 +664,24 @@
       hit: Math.abs(x - delta.x) > GRID_EPSILON ||
         Math.abs(z - delta.z) > GRID_EPSILON
     };
+  }
+
+  // One angle definition for the whole rotation menu: 0°–359°,
+  // positive = counter-clockwise viewed from above (↶).
+  function normalizeDegrees360(degrees) {
+    const value = Number(degrees);
+    if (!Number.isFinite(value)) return 0;
+    return ((value % 360) + 360) % 360;
+  }
+  function shortestAngleDelta(targetDegrees, currentDegrees) {
+    return ((normalizeDegrees360(targetDegrees) -
+      normalizeDegrees360(currentDegrees) + 540) % 360) - 180;
+  }
+  function formatAngleDegrees(degrees) {
+    const value = normalizeDegrees360(degrees);
+    const rounded = Math.round(value * 10) / 10;
+    const shown = rounded >= 360 ? 0 : rounded;
+    return (Number.isInteger(shown) ? String(shown) : shown.toFixed(1)) + "°";
   }
 
   function initialize(sceneApi) {
@@ -1310,10 +1383,7 @@
             movementScope = data.editor.movementScope;
             movementScopeSelect.value = movementScope;
           }
-          if (["single", "direct", "all"].includes(data.editor.rotationScope)) {
-            rotationScope = data.editor.rotationScope;
-            rotationScopeSelect.value = rotationScope;
-          }
+          rotationScope = "all";
           if (Number.isFinite(data.editor.manualStep) && data.editor.manualStep > 0) {
             manualStep = Math.min(1, Math.max(0.01, data.editor.manualStep));
             controlDock.querySelectorAll("[data-step]").forEach(function (button) {
@@ -1569,10 +1639,7 @@
             movementScope = data.editor.movementScope;
             movementScopeSelect.value = movementScope;
           }
-          if (["single", "direct", "all"].includes(data.editor.rotationScope)) {
-            rotationScope = data.editor.rotationScope;
-            rotationScopeSelect.value = rotationScope;
-          }
+          rotationScope = "all";
           if (Number.isFinite(data.editor.manualStep) && data.editor.manualStep > 0) {
             manualStep = Math.min(1, Math.max(0.01, data.editor.manualStep));
             controlDock.querySelectorAll("[data-step]").forEach(function (button) {
@@ -1681,13 +1748,23 @@
             '<label class="manual-scope-label">היקף הזזה<select id="movement-scope"><option value="single">רכיב בודד</option><option value="direct">מחוברים ישירות</option><option value="all">כל המערכת</option></select></label>' +
           '</section>' +
           '<section class="manual-dock-panel" data-dock-panel="rotate" role="tabpanel" hidden>' +
-            '<div class="manual-control-group" id="rotation-controls"><strong>סיבוב ובחירת זווית</strong>' +
-              '<div class="manual-button-row rotation-step-row"><button type="button" data-rotate="-15" aria-label="סובב מינוס 15 מעלות">↶ 15°−</button><button type="button" data-rotate="-5" aria-label="סובב מינוס 5 מעלות">5°−</button><button type="button" data-rotate="5" aria-label="סובב פלוס 5 מעלות">5°+</button><button type="button" data-rotate="15" aria-label="סובב פלוס 15 מעלות">15°+ ↷</button></div>' +
-              '<div class="pipe-control-row rotation-angle-row"><label for="rotation-angle-range">זווית</label><button type="button" data-rotate="-5" aria-label="הקטן זווית">−</button><input id="rotation-angle-range" type="range" min="-180" max="180" step="5" value="0"><button type="button" data-rotate="5" aria-label="הגדל זווית">+</button><output id="rotation-angle-value">0°</output></div>' +
-              '<div class="manual-button-row rotation-preset-row"><button type="button" data-rotate-preset="0">0°</button><button type="button" data-rotate-preset="45">45°</button><button type="button" data-rotate-preset="90">90°</button><button type="button" data-rotate-preset="180">180°</button></div>' +
+            '<div class="manual-control-group" id="rotation-controls">' +
+              '<div class="rotation-main-row" dir="ltr">' +
+                '<button type="button" data-rotate="-15" aria-label="סובב עם כיוון השעון 15 מעלות">↷ −15°</button>' +
+                '<button type="button" data-rotate="-1" aria-label="סובב עם כיוון השעון מעלה אחת">−1°</button>' +
+                '<button type="button" id="rotation-angle-value" aria-expanded="false" aria-controls="rotation-exact-editor" aria-label="זווית נוכחית. לחץ לבחירת זווית מדויקת">0°</button>' +
+                '<button type="button" data-rotate="1" aria-label="סובב נגד כיוון השעון מעלה אחת">+1°</button>' +
+                '<button type="button" data-rotate="15" aria-label="סובב נגד כיוון השעון 15 מעלות">+15° ↶</button>' +
+              '</div>' +
+              '<div class="rotation-preset-row" dir="ltr">' +
+                '<button type="button" data-rotate-preset="0">0°</button><button type="button" data-rotate-preset="45">45°</button><button type="button" data-rotate-preset="90">90°</button><button type="button" data-rotate-preset="135">135°</button><button type="button" data-rotate-preset="180">180°</button><button type="button" data-rotate-preset="225">225°</button><button type="button" data-rotate-preset="270">270°</button><button type="button" data-rotate-preset="315">315°</button>' +
+              '</div>' +
+              '<div id="rotation-exact-editor" dir="ltr" hidden>' +
+                '<label for="rotation-angle-number">זווית מדויקת</label>' +
+                '<input id="rotation-angle-number" type="number" min="0" max="359" step="1" inputmode="numeric" value="0" aria-label="זווית מדויקת מ־0 עד 359 מעלות">' +
+                '<input id="rotation-angle-range" type="range" min="0" max="359" step="1" value="0" aria-label="בחירת זווית מ־0 עד 359 מעלות">' +
+              '</div>' +
               '<small id="rotation-note"></small></div>' +
-            '<label class="manual-scope-label">היקף סיבוב<select id="rotation-scope"><option value="single">רכיב בודד</option><option value="direct">מחוברים ישירות</option><option value="all">כל המערכת</option></select></label>' +
-            '<div class="manual-control-group"><strong>מערכת צירים</strong><div class="manual-transform-space" aria-label="מערכת צירים"><button type="button" data-transform-space="local" aria-pressed="true">מקומי</button><button type="button" data-transform-space="global" aria-pressed="false">גלובלי</button></div></div>' +
           '</section>' +
           '<section class="manual-dock-panel" data-dock-panel="size" role="tabpanel" hidden>' +
             '<div id="pipe-controls" hidden>' +
@@ -1848,20 +1925,15 @@
     deleteButton = controlDock.querySelector("#delete-selected-component");
     let manualStep = 0.05;
     let movementScope = "single";
-    let rotationScope = "single";
+    let rotationScope = "all";
     const movementScopeSelect = controlDock.querySelector("#movement-scope");
-    const rotationScopeSelect = controlDock.querySelector("#rotation-scope");
+    const rotationScopeSelect = null; // v42: connected assemblies always rotate as one unit.
     movementScopeSelect.addEventListener("change", function () {
       movementScope = ["single", "direct", "all"].includes(movementScopeSelect.value) ? movementScopeSelect.value : "single";
       dockStatus.textContent = "היקף ההזזה עודכן.";
       scheduleSave();
     });
-    rotationScopeSelect.addEventListener("change", function () {
-      rotationScope = ["single", "direct", "all"].includes(rotationScopeSelect.value) ? rotationScopeSelect.value : "single";
-      dockStatus.textContent = "היקף הסיבוב עודכן.";
-      refreshManualDock();
-      scheduleSave();
-    });
+    // No single-component rotation scope: it could break a flange connection.
     const selectedName = controlDock.querySelector("#manual-selected-name");
     const heightValue = controlDock.querySelector("#manual-height-value");
     const scaleRange = controlDock.querySelector("#manual-scale-range");
@@ -1870,7 +1942,9 @@
     const isolationToggle = controlDock.querySelector("#isolation-toggle");
     const pipeControls = controlDock.querySelector("#pipe-controls");
     const rotationAngleRange = controlDock.querySelector("#rotation-angle-range");
+    const rotationAngleNumber = controlDock.querySelector("#rotation-angle-number");
     const rotationAngleValue = controlDock.querySelector("#rotation-angle-value");
+    const rotationExactEditor = controlDock.querySelector("#rotation-exact-editor");
     const rotationNote = controlDock.querySelector("#rotation-note");
     const pipeLengthRange = controlDock.querySelector("#pipe-length-range");
     const pipeDiameterRange = controlDock.querySelector("#pipe-diameter-range");
@@ -2493,16 +2567,9 @@
 
     function rotateTransformGroup(objects, radians) {
       if (!selected || !objects.length) return;
-      let pivot = selected.position.clone();
-      if (activeAssemblyId) {
-        const bounds = new THREE.Box3();
-        bounds.makeEmpty();
-        objects.forEach(function (object) {
-          object.updateMatrixWorld(true);
-          bounds.union(new THREE.Box3().setFromObject(object));
-        });
-        if (!bounds.isEmpty()) pivot = bounds.getCenter(new THREE.Vector3());
-      }
+      // Rotate around the selected component itself, so it stays in place
+      // while every connected neighbour follows as one rigid unit.
+      const pivot = selected.position.clone();
       const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), radians);
       objects.forEach(function (object) {
         object.position.sub(pivot).applyQuaternion(rotation).add(pivot);
@@ -2636,43 +2703,49 @@
         }, "גובה הרכיב עודכן; הבסיס נשאר צמוד לרצפה והמחוברים נשארו על אותו ציר.");
       });
     });
-    // ---- Rotation / angle choice for ANY selected component ----
-    function normalizeDegrees(degrees) {
-      let value = degrees;
-      while (value > 180) value -= 360;
-      while (value <= -180) value += 360;
-      return value;
-    }
+    // ---- Rotation / angle choice: ONE angle definition, 0°–359° ----
+    // Positive angle = counter-clockwise viewed from above (↶), matching
+    // a positive rotation about +Y. Every control and message below uses
+    // this same 0–359 value; there are no negative angles in the menu.
     function selectedYawDegrees() {
       if (!selected) return 0;
       const axis = new THREE.Vector3(1, 0, 0).applyQuaternion(selected.quaternion);
       if (Math.hypot(axis.x, axis.z) < 0.000001) {
-        return normalizeDegrees(THREE.MathUtils.radToDeg(selected.rotation.y));
+        return normalizeDegrees360(THREE.MathUtils.radToDeg(selected.rotation.y));
       }
-      return normalizeDegrees(THREE.MathUtils.radToDeg(Math.atan2(-axis.z, axis.x)));
+      return normalizeDegrees360(
+        THREE.MathUtils.radToDeg(Math.atan2(-axis.z, axis.x)));
     }
-    function rotationLocked() {
-      return isPipeSelected() && rotationScope === "single" &&
-        (isComponentConnected(selected) || !!activeAssemblyId);
+    function rotationTargets() {
+      if (!selected) return [];
+      if (activeAssemblyId) return getTransformTargets("all");
+      // Default and only behaviour: the whole connected assembly rotates
+      // as one unit, so a flange connection can never be broken by
+      // rotating one member alone. Unconnected = just itself.
+      return boundsClosure([selected]);
     }
     function syncRotationControls() {
       if (!rotationAngleRange || !selected) return;
       const yaw = selectedYawDegrees();
-      rotationAngleRange.value = String(THREE.MathUtils.clamp(Math.round(yaw / 5) * 5, -180, 180));
-      rotationAngleValue.textContent = Math.round(yaw) + "°";
-      const locked = rotationLocked();
-      rotationAngleRange.disabled = locked;
-      controlDock.querySelectorAll("[data-rotate], [data-rotate-preset]").forEach(function (button) {
-        button.disabled = locked;
+      const whole = Math.round(yaw) % 360;
+      rotationAngleValue.textContent = formatAngleDegrees(yaw);
+      rotationAngleRange.value = String(whole);
+      if (document.activeElement !== rotationAngleNumber) {
+        rotationAngleNumber.value = String(whole);
+      }
+      controlDock.querySelectorAll("[data-rotate-preset]").forEach(function (button) {
+        button.setAttribute("aria-pressed",
+          String(Number(button.dataset.rotatePreset) === whole &&
+            Math.abs(shortestAngleDelta(yaw, whole)) < 0.05));
       });
-      rotationNote.textContent = locked
-        ? "הצינור מחובר: סיבוב בודד נעול כדי לא לשבור חיבור. בחר היקף סיבוב רחב יותר או נתק קודם."
+      const connected = rotationTargets().length > 1;
+      rotationNote.textContent = connected
+        ? "הרכיב מחובר: כל המכלול מסתובב יחד סביב הרכיב הנבחר, כדי לא לשבור חיבורים."
         : "";
     }
     function applyRotationDelta(deltaDegrees) {
       if (!selected) return;
-      if (rotationLocked()) { rejectConnectedEdit(); syncRotationControls(); return; }
-      const targets = getTransformTargets(rotationScope);
+      const targets = rotationTargets();
       const result = guardedGridTransform(targets, function () {
         rotateTransformGroup(targets, THREE.MathUtils.degToRad(deltaDegrees));
       }, { oversizeMessage: "אי אפשר לסובב כך: המכלול גדול מהגריד (20×20 מ׳) בזווית הזו, ולכן הסיבוב בוטל." });
@@ -2682,16 +2755,13 @@
         dockStatus.textContent = result.message;
         return;
       }
-      applyManualChange((rotationScope === "single"
-        ? "הסיבוב עודכן ל־" : "הקבוצה הסתובבה ל־") +
-        Math.round(selectedYawDegrees()) + "°.");
+      applyManualChange("הזווית: " + formatAngleDegrees(selectedYawDegrees()) + ".");
     }
     function applyAbsoluteYaw(targetDegrees) {
       if (!selected) return;
-      if (rotationLocked()) { rejectConnectedEdit(); syncRotationControls(); return; }
-      const target = THREE.MathUtils.clamp(targetDegrees, -180, 180);
-      const delta = normalizeDegrees(target - selectedYawDegrees());
-      const targets = getTransformTargets(rotationScope);
+      const target = normalizeDegrees360(Math.round(Number(targetDegrees)));
+      const delta = shortestAngleDelta(target, selectedYawDegrees());
+      const targets = rotationTargets();
       const result = guardedGridTransform(targets, function () {
         rotateTransformGroup(targets, THREE.MathUtils.degToRad(delta));
       }, { oversizeMessage: "אי אפשר לסובב כך: המכלול גדול מהגריד (20×20 מ׳) בזווית הזו, ולכן הסיבוב בוטל." });
@@ -2701,7 +2771,7 @@
         dockStatus.textContent = result.message;
         return;
       }
-      applyManualChange("זווית הסיבוב: " + Math.round(target) + "°.");
+      applyManualChange("הזווית: " + formatAngleDegrees(selectedYawDegrees()) + ".");
     }
     controlDock.querySelectorAll("[data-rotate]").forEach(function (button) {
       button.addEventListener("click", function () {
@@ -2713,8 +2783,22 @@
         applyAbsoluteYaw(Number(button.dataset.rotatePreset));
       });
     });
+    rotationAngleValue.addEventListener("click", function () {
+      const open = rotationExactEditor.hidden;
+      rotationExactEditor.hidden = !open;
+      rotationAngleValue.setAttribute("aria-expanded", String(open));
+      if (open) syncRotationControls();
+    });
     rotationAngleRange.addEventListener("input", function () {
       applyAbsoluteYaw(Number(rotationAngleRange.value));
+    });
+    rotationAngleNumber.addEventListener("change", function () {
+      const value = Number(rotationAngleNumber.value);
+      if (!Number.isFinite(value)) { syncRotationControls(); return; }
+      applyAbsoluteYaw(value);
+    });
+    rotationAngleNumber.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") rotationAngleNumber.blur();
     });
     controlDock.querySelectorAll("[data-step]").forEach(function (button) {
       button.addEventListener("click", function () {
@@ -2753,8 +2837,7 @@
       return !!(selected && selected.userData.componentType === "pipe");
     }
     function pipeYawDegrees() {
-      const axis = new THREE.Vector3(1, 0, 0).applyQuaternion(selected.quaternion);
-      return THREE.MathUtils.radToDeg(Math.atan2(-axis.z, axis.x));
+      return selectedYawDegrees();
     }
     function pipeLengthMeters() { return 2 * selected.scale.x; }
     function pipeDiameterMeters() { return 0.26 * ((selected.scale.y + selected.scale.z) / 2); }
@@ -3384,41 +3467,63 @@
       const ray = makeRay(event);
       // Occlusion-proof grab: the selected component's body proxy is
       // raycast first (capture phase), so dragging its screen position
-      // works even with the tank in front of it. Only rays that actually
-      // intersect the proxy/body are claimed. Tapping a pipe end is just
-      // a body drag: translation only, never rotate/extend/resize.
-      let bodyDragHit = false;
+      // works even with the tank in front of it. The 36 px screen hull
+      // claims its edge/margin before the camera can orbit.
+      let selectedHit = false;
       if (selected) {
         updateBodyDragProxy(); // current camera distance, not a stale pad
         const bodyTargets = [];
         selected.traverse(function (node) { if (node.isMesh) bodyTargets.push(node); });
-        bodyDragHit = !!((bodyDragProxy && bodyDragProxy.visible &&
+        selectedHit = !!((bodyDragProxy && bodyDragProxy.visible &&
             ray.intersectObject(bodyDragProxy, false)[0]) ||
           ray.intersectObjects(bodyTargets, false)[0] ||
           selectedScreenEdgeHit(event));
       }
-      // Dragging the selected component body moves it freely across the X/Z work plane.
-      if (!dragState && selected && bodyDragHit) {
-        {
-          const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -selected.position.y);
-          const point = new THREE.Vector3();
-          if (ray.ray.intersectPlane(plane, point)) {
-            const movementTargets = getTransformTargets(movementScope);
-            dragState = {
-              pointerId: event.pointerId, mode: "freeMove", plane: plane,
-              startClient: { x: event.clientX, y: event.clientY },
-              offset: selected.position.clone().sub(point),
-              startPosition: selected.position.clone(),
-              groupTransforms: movementTargets.map(function (object) { return { object: object, position: object.position.clone() }; }),
-              // Lock the dragged group plus its whole connected closure:
-              // scale/quaternion (component and flange) cannot change.
-              moveOnlyLock: captureMoveOnlyLock(boundsClosure(movementTargets)),
-              startBounds: null
-            };
-          }
+      // Touching a different, unselected component selects it and starts
+      // the drag in the same gesture. Before v41 only the already
+      // selected component could be dragged; touching another one orbited
+      // the camera instead, so it appeared to escape from the finger.
+      let selectionChangedOnDown = false;
+      if (!selectedHit) {
+        const candidates = componentsAtPoint(event);
+        if (!candidates.length) return; // empty scene: camera orbit
+        if (candidates[0] !== selected) {
+          selectObject(candidates[0]);
+          selectionChangedOnDown = true;
         }
       }
-      if (!dragState) return;
+      if (!selected) return;
+      // A connected assembly always moves as one unit, even when the
+      // movement scope is "single": dragging one member must not tear
+      // flange faces apart while the connection stays registered.
+      const movementTargets = boundsClosure(getTransformTargets(movementScope));
+      const selectedBounds = new THREE.Box3().setFromObject(selected);
+      const selectedCenter = selectedBounds.isEmpty()
+        ? selected.position.clone()
+        : selectedBounds.getCenter(new THREE.Vector3());
+      const rect = canvas.getBoundingClientRect();
+      const distance = Math.max(0.1,
+        sceneApi.camera.position.distanceTo(selectedCenter));
+      const metersPerPixel = 2 *
+        Math.tan(THREE.MathUtils.degToRad(sceneApi.camera.fov / 2)) *
+        distance / Math.max(1, rect.height);
+      dragState = {
+        pointerId: event.pointerId, mode: "freeMove",
+        startClient: { x: event.clientX, y: event.clientY },
+        // Relative mapping captured once: no plane intersection, no grab
+        // offset, and no movement at all on pointerdown.
+        dragBasis: stableDragBasis(sceneApi.camera, THREE),
+        metersPerPixel: metersPerPixel,
+        selectionChangedOnDown: selectionChangedOnDown,
+        startPosition: selected.position.clone(),
+        groupTransforms: movementTargets.map(function (object) {
+          return { object: object, position: object.position.clone() };
+        }),
+        // Lock the dragged group plus its whole connected closure:
+        // scale/quaternion (component and flange) cannot change.
+        moveOnlyLock: captureMoveOnlyLock(boundsClosure(movementTargets)),
+        startBounds: null
+      };
       dragState.startBounds = gridFootprintBounds(
         dragState.groupTransforms.map(function (item) { return item.object; }), THREE);
       dragState.initialTransform = captureComponentTransform(selected);
@@ -3432,25 +3537,23 @@
       if (!dragState || dragState.pointerId !== event.pointerId || !selected) return;
       enforceMoveOnlyLock(dragState.moveOnlyLock);
       if (dragState.mode === "freeMove") {
-        const point = new THREE.Vector3();
-        if (makeRay(event).ray.intersectPlane(dragState.plane, point)) {
-          const desiredDelta = new THREE.Vector3(
-            point.x + dragState.offset.x - dragState.startPosition.x,
-            0,
-            point.z + dragState.offset.z - dragState.startPosition.z
-          );
-          // Bounds guard, live: clamp the drag delta per axis against
-          // the group's full footprint at drag start, so the component
-          // stops at the grid edge and slides along it, never escaping.
-          const clamped = gridClampDelta(dragState.startBounds, desiredDelta, GRID_HALF);
-          const delta = new THREE.Vector3(clamped.x, 0, clamped.z);
-          // Translation only: positions move, quaternion and scale never
-          // change during a manual drag.
-          dragState.groupTransforms.forEach(function (item) { item.object.position.copy(item.position).add(delta); });
-          keepTransformGroupAboveFloor(dragState.groupTransforms.map(function (item) { return item.object; }));
-          if (clamped.hit) {
-            gridNotice("הגעת לגבול הגריד — הרכיב נשאר בתוך הגריד.");
-          }
+        const mapped = stableDragDelta(dragState.startClient,
+          { x: event.clientX, y: event.clientY },
+          dragState.dragBasis, dragState.metersPerPixel);
+        const desiredDelta = new THREE.Vector3(mapped.x, 0, mapped.z);
+        // Bounds guard, live: clamp the total delta per axis against the
+        // group's full footprint at drag start, so the component stops
+        // at the grid edge and slides along it, never escaping. Because
+        // the delta is recomputed from the start point, reversing the
+        // finger at the edge responds immediately (no dead travel).
+        const clamped = gridClampDelta(dragState.startBounds, desiredDelta, GRID_HALF);
+        const delta = new THREE.Vector3(clamped.x, 0, clamped.z);
+        // Translation only: positions move, quaternion and scale never
+        // change during a manual drag.
+        dragState.groupTransforms.forEach(function (item) { item.object.position.copy(item.position).add(delta); });
+        keepTransformGroupAboveFloor(dragState.groupTransforms.map(function (item) { return item.object; }));
+        if (clamped.hit) {
+          gridNotice("הגעת לגבול הגריד — הרכיב נשאר בתוך הגריד.");
         }
       }
       enforceFloorClearance(selected);
@@ -3482,7 +3585,9 @@
           item.object.updateMatrixWorld(true);
         });
         enforceMoveOnlyLock(completedDrag.moveOnlyLock);
-        if (completedMode === "freeMove" && cycleSelectionAtPoint(event)) return;
+        if (completedMode === "freeMove" &&
+            !completedDrag.selectionChangedOnDown &&
+            cycleSelectionAtPoint(event)) return;
         const candidates = componentsAtPoint(event);
         rememberSelectionTap(event, candidates);
         selectionTapHint(candidates);
@@ -4181,6 +4286,17 @@
       capture: captureMoveOnlyLock,
       enforce: enforceMoveOnlyLock,
       has: moveOnlyLockHas
+    },
+    _angleMenu: {
+      normalize360: normalizeDegrees360,
+      shortestDelta: shortestAngleDelta,
+      format: formatAngleDegrees
+    },
+    _stableDrag: {
+      deadzonePx: STABLE_DRAG_DEADZONE_PX,
+      minVerticalSine: STABLE_DRAG_MIN_VERTICAL_SINE,
+      basis: stableDragBasis,
+      delta: stableDragDelta
     },
     _gridBounds: {
       halfSize: GRID_HALF_SIZE,
