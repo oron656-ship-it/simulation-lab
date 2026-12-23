@@ -767,6 +767,47 @@
     cre.appendChild(el("h3", "", "פתיחת פרויקט קיים")); els.projectList = el("div", "home-list"); cre.appendChild(els.projectList);
     cre.appendChild(el("h3", "", "פתיחת מודל קיים")); els.modelList = el("div", "home-list"); cre.appendChild(els.modelList);
     home.appendChild(cre);
+    var backup = el("div", "home-card home-backup");
+    backup.appendChild(el("h2", "", "גיבוי נתונים"));
+    backup.appendChild(el("p", "home-backup-note", "מוריד קובץ JSON אחד עם הפרויקטים, הגרסאות, הרכיבים האישיים ונתוני היצירה מהמכשיר. הייצוא אינו מוחק דבר."));
+    var backupStatus = el("div", "home-backup-status", "");
+    backupStatus.setAttribute("role", "status");
+    backupStatus.setAttribute("aria-live", "polite");
+    var backupButton = btn("ייצוא גיבוי", async function () {
+      if (!window.SimulationBackup || !window.SimulationBackup.exportBackup) {
+        backupStatus.textContent = "הייצוא נכשל ✕ — מודול הגיבוי לא נטען.";
+        backupStatus.className = "home-backup-status error";
+        return;
+      }
+      backupButton.disabled = true;
+      backupStatus.textContent = "מכין גיבוי…";
+      backupStatus.className = "home-backup-status";
+      try {
+        var result = await window.SimulationBackup.exportBackup();
+        var counts = result.payload.counts;
+        var byStore = counts.indexedDBByStore || {};
+        var summary = "פרויקטים: " + (byStore.projects || 0) +
+          " · גרסאות: " + (byStore.versions || 0) +
+          " · רכיבים אישיים: " + (byStore.customComponents || 0) +
+          " · מפתחות מקומיים: " + counts.localStorageKeys;
+        if (result.cancelled) {
+          backupStatus.textContent = "הייצוא בוטל. " + summary;
+          backupStatus.className = "home-backup-status";
+        } else {
+          backupStatus.textContent = "הגיבוי הוכן ✓ " + summary + ". שמור את הקובץ ב״קבצים״.";
+          backupStatus.className = "home-backup-status success";
+        }
+      } catch (error) {
+        backupStatus.textContent = "הייצוא נכשל ✕ " + (error && error.message ? error.message : "נסה שוב.");
+        backupStatus.className = "home-backup-status error";
+      } finally {
+        backupButton.disabled = false;
+      }
+    });
+    backupButton.className = "home-backup-button";
+    backup.appendChild(backupButton);
+    backup.appendChild(backupStatus);
+    home.appendChild(backup);
     document.body.appendChild(home); els.home = home;
 
     els.simHome = btn("⌂ בית", function () { els.simHome.style.display = "none"; home.style.display = "block"; renderHome(); });

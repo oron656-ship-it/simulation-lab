@@ -7,6 +7,11 @@
 .home-grid button,.home-list button{min-height:56px;border:0;border-radius:14px;background:#1e2833;color:#e6edf3;font-size:16px;padding:10px}
 .home-grid button:active,.home-list button:active{background:#24558a}
 .home-list{display:grid;gap:8px;margin-top:10px}.home-empty{color:#94a3b8;font-size:14px}
+#home-screen .home-backup-note{margin:0 0 14px;line-height:1.5}
+.home-backup-button{width:100%;min-height:64px;border:0;border-radius:16px;background:#24558a;color:#fff;font-size:19px;font-weight:700;padding:14px}
+.home-backup-button:active{background:#2f6bab}.home-backup-button:disabled{opacity:.55}
+.home-backup-status{min-height:24px;margin-top:12px;color:#94a3b8;font-size:15px;line-height:1.5}
+.home-backup-status.success{color:#4ade80}.home-backup-status.error{color:#f87171}
 #sim-home-btn{position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);left:12px;z-index:4000;min-height:44px;padding:0 16px;border:1px solid #2a3440;border-radius:12px;background:rgba(20,26,34,.96);color:#e6edf3;font-size:15px}
 #creation-env{position:fixed;inset:0;z-index:4500;background:#020617;color:#e6edf3;font-family:system-ui,sans-serif;display:none}
 #creation-env.open{display:block}

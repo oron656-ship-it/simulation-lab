@@ -1,14 +1,14 @@
 /* Offline application shell cache. Bump CACHE_VERSION when app assets change. */
 "use strict";
 
-const CACHE_VERSION = "simulation-lab-main-shell-v55-panel-eng-protection";
+const CACHE_VERSION = "simulation-lab-main-shell-v56-backup-export";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.json",
   "./styles.css?v=joystick-edge-1",
   "./manual-controls.css?v=panel-eng-protection-55",
-  "./creation.css?v=panel-eng-protection-55",
+  "./creation.css?v=backup-export-56",
   "./js/viewport.js?v=landscape-layout-1",
   "./js/vendor/three.min.js?v=three-0.160.0-local",
   "./js/axes.js?v=axes-bidirectional-lines-6",
@@ -24,7 +24,8 @@ const APP_SHELL = [
   "./js/assembly.js?v=assembly-core-1",
   "./js/main.js?v=local-storage-autosave-1",
   "./js/creation-boolean.js?v=panel-eng-protection-55",
-  "./js/home-creation.js?v=panel-eng-protection-55",
+  "./js/backup-export.js?v=backup-export-56",
+  "./js/home-creation.js?v=backup-export-56",
   "./js/vendor/manifold.js?v=manifold-4.0.0",
   "./js/vendor/manifold.wasm.b64?v=manifold-4.0.0",
   "./js/register-sw.js?v=sw-update-timestamp-2"
