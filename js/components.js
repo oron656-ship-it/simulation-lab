@@ -54,6 +54,127 @@
   function cloneJsonValue(value) {
     return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
   }
+  // Stage 1a: optional `engineering` field. Preserved verbatim if the
+  // saved record carries it; never injected into old records, never
+  // migrated. A malformed value only records a warning on userData --
+  // it must not invalidate the project or lose the original data.
+  function attachEngineering(group, savedData) {
+    if (!savedData || typeof savedData !== "object" ||
+        !Object.prototype.hasOwnProperty.call(savedData, "engineering")) return;
+    group.userData.engineering = cloneJsonValue(savedData.engineering);
+    const schema = typeof window !== "undefined" && window.SimulationEngineeringSchema;
+    if (schema && schema.validateEngineering) {
+      const result = schema.validateEngineering(group.userData.engineering);
+      if (!result.ok || result.warnings.length) {
+        group.userData.engineeringWarnings =
+          result.errors.concat(result.warnings);
+      }
+    }
+  }
+  // Stage 1b: a NEWLY created built-in (tank/pipe/valve/pump, no saved
+  // record) receives a real legacy engineering record built from the
+  // geometry/port data above. Geometry, Scale, connector ports (ids,
+  // positions, axes, DN) and assemblies are untouched. A component
+  // loaded from a saved record never passes through here: old records
+  // without `engineering` load exactly as before, with no injection
+  // and no migration.
+  function createBuiltinEngineering(group, type) {
+    const catalogItem = CATALOG.find(function (item) { return item.id === type; });
+    if (!catalogItem) return null;
+    const schema = typeof window !== "undefined" && window.SimulationEngineeringSchema;
+    const input = {
+      type: type,
+      componentId: group.userData.componentId,
+      name: catalogItem.name,
+      description: catalogItem.description,
+      dimensions: cloneJsonValue(group.userData.dimensions || {}),
+      ports: cloneJsonValue(group.userData.connectorPorts || [])
+    };
+    if (schema && schema.createLegacyEngineering) {
+      group.userData.engineering = schema.createLegacyEngineering(input);
+    } else {
+      // Schema module unavailable (should not happen: it is precached
+      // and loaded before this file). Still record honest legacy data
+      // rather than inventing values.
+      group.userData.engineering = {
+        schemaVersion: 1,
+        identity: { componentId: input.componentId, type: type,
+          name: input.name, description: input.description,
+          manufacturer: null, model: null,
+          source: "legacy-builtin-geometry", reliability: "legacy" },
+        parameters: {}, properties: {},
+        ports: input.ports.map(function (port) {
+          return { id: String(port.id), role: "unknown",
+            system: port.system || "fluid",
+            interfaceType: port.interfaceType || "generic-fluid",
+            flowDirection: "bidirectional",
+            position: port.position, axis: port.axis,
+            nominalDiameter: port.nominalDiameter != null
+              ? port.nominalDiameter : null,
+            reliability: "legacy", source: "legacy-geometry" };
+        }),
+        metadata: { definitionId: "builtin-" + type, definitionVersion: 1,
+          stage: "1b", dataQuality: "legacy-geometry (schema module unavailable)" }
+      };
+    }
+    return group.userData.engineering;
+  }
+  // Engineering port for diagnosis: prefer the engineering record's own
+  // independent port definition; fall back to the live connector port
+  // (old components without engineering) without changing either.
+  function engineeringPortFor(object, portId) {
+    if (!object || !object.userData) return null;
+    const eng = object.userData.engineering;
+    if (eng && Array.isArray(eng.ports)) {
+      const found = eng.ports.find(function (port) {
+        return port && String(port.id) === String(portId);
+      });
+      if (found) return cloneJsonValue(found);
+    }
+    const live = (object.userData.connectorPorts || []).find(function (port) {
+      return String(port.id) === String(portId);
+    });
+    if (!live) return null;
+    return {
+      id: String(live.id), role: "unknown",
+      system: live.system || "fluid",
+      interfaceType: live.interfaceType || "generic-fluid",
+      flowDirection: "bidirectional",
+      position: cloneJsonValue(live.position),
+      axis: cloneJsonValue(live.axis),
+      nominalDiameter: live.nominalDiameter != null ? live.nominalDiameter : null,
+      dimensions: {
+        boreDiameter: Number.isFinite(live.flangeBoreDiameter)
+          ? live.flangeBoreDiameter : null,
+        flangeOuterDiameter: Number.isFinite(live.flangeOuterDiameter)
+          ? live.flangeOuterDiameter : null,
+        flangeThickness: Number.isFinite(live.flangeThickness)
+          ? live.flangeThickness : null
+      },
+      flange: { type: null, standard: null },
+      pressureRating: { pn: null, unit: "bar" },
+      reliability: "legacy", source: "legacy-geometry"
+    };
+  }
+  // Stage 1b diagnosis only: explains a mismatch between two ports and
+  // lists possible solutions. It does not block an existing connection,
+  // does not change the connector mechanism, adds no adapter and
+  // changes no component. The user decides.
+  function diagnoseComponentConnection(objectA, portIdA, objectB, portIdB, existingConnection) {
+    const schema = typeof window !== "undefined" && window.SimulationEngineeringSchema;
+    const portA = engineeringPortFor(objectA, portIdA);
+    const portB = engineeringPortFor(objectB, portIdB);
+    if (!schema || !schema.diagnosePortCompatibility) {
+      return { status: existingConnection ? "existing-unverified" : "new-checked",
+        existingConnection: !!existingConnection, engineeringCompatible: null,
+        blocking: false, autoAdapterAdded: false, requiresUserApproval: true,
+        differences: [], warnings: [{ field: "schema",
+          explanationHe: "מודול הסכמה ההנדסית אינו זמין; לא בוצעה בדיקה." }],
+        suggestedSolutions: [] };
+    }
+    return schema.diagnosePortCompatibility(portA, portB,
+      { existingConnection: !!existingConnection });
+  }
   function isKnownComponentType(type, customDefinition) {
     if (CATALOG.some(function (item) { return item.id === type; })) return true;
     if (type !== "customFlangedSpool") return false;
@@ -118,6 +239,7 @@
     group.userData.missingComponent = true;
     group.userData.placeholderLabel = label;
     group.userData.preservedComponentData = saved;
+    attachEngineering(group, saved);
     group.userData.dimensions = cloneJsonValue(saved.dimensions || {});
     group.userData.baseDimensions = cloneJsonValue(
       saved.baseDimensions || saved.dimensions || {});
@@ -175,7 +297,7 @@
     if (Array.isArray(preserved.rotation) && preserved.rotation.length === 4) {
       rotation.push(object.rotation.order || preserved.rotation[3] || "XYZ");
     }
-    return Object.assign(preserved, {
+    const record = Object.assign(preserved, {
       id: data.componentId,
       type: data.componentType,
       name: data.missingComponent
@@ -191,6 +313,12 @@
       customId: data.customId || null,
       customDefinition: cloneJsonValue(data.customDefinition || null)
     });
+    // Stage 1a: write `engineering` back exactly as held; records that
+    // never had it stay without it (no defaults, no migration).
+    if (Object.prototype.hasOwnProperty.call(data, "engineering")) {
+      record.engineering = cloneJsonValue(data.engineering);
+    }
+    return record;
   }
   function jsonValueIsSafe(value, depth) {
     if ((depth || 0) > 30) return false;
@@ -292,6 +420,7 @@
       const customObject = window.SimulationCustomComponents.build(customDefinition, THREE);
       if (savedData && typeof savedData === "object") {
         customObject.userData.preservedComponentData = cloneJsonValue(savedData);
+        attachEngineering(customObject, savedData);
       }
       return customObject;
     }
@@ -534,7 +663,13 @@
 
     group.userData.displayName = CATALOG.find(function (item) { return item.id === type; }).name;
     if (savedData && typeof savedData === "object") {
+      // Loaded component: preserve exactly. If the saved record has no
+      // `engineering`, none is injected (no migration of old projects).
       group.userData.preservedComponentData = cloneJsonValue(savedData);
+      attachEngineering(group, savedData);
+    } else {
+      // Newly created built-in: attach its legacy engineering record.
+      createBuiltinEngineering(group, type);
     }
     group.traverse(function (child) {
       if (child.isMesh) child.userData.parentComponent = group;
@@ -1907,6 +2042,15 @@
     function applySavedComponentData(object, saved, editorFallback) {
       object.userData.componentId = saved.id;
       object.userData.preservedComponentData = cloneJsonValue(saved);
+      // Keep a reused scene object (undo/redo) in exact sync with the
+      // saved record: engineering present -> attach verbatim; absent ->
+      // none is injected and any stale copy is dropped.
+      if (Object.prototype.hasOwnProperty.call(saved, "engineering")) {
+        attachEngineering(object, saved);
+      } else {
+        delete object.userData.engineering;
+        delete object.userData.engineeringWarnings;
+      }
       if (!object.userData.missingComponent) {
         object.userData.displayName = saved.name || object.userData.displayName;
       }
@@ -3393,6 +3537,20 @@
       copy.userData.transformSpace = source.userData.transformSpace;
       copy.userData.snapEnabled = source.userData.snapEnabled;
       copy.userData.displayName = source.userData.displayName;
+      if (Object.prototype.hasOwnProperty.call(source.userData, "engineering")) {
+        copy.userData.engineering = cloneJsonValue(source.userData.engineering);
+        // The copy is a new instance: its engineering identity follows
+        // the copy's own component id, never the source's.
+        if (copy.userData.engineering &&
+            typeof copy.userData.engineering === "object" &&
+            copy.userData.engineering.identity &&
+            typeof copy.userData.engineering.identity === "object") {
+          copy.userData.engineering.identity.componentId = copy.userData.componentId;
+        }
+      } else if (!source.userData.preservedComponentData &&
+          copy.userData.engineering && copy.userData.engineering.identity) {
+        copy.userData.engineering.identity.componentId = copy.userData.componentId;
+      }
       if (source.userData.missingComponent) {
         copy.userData.originalDisplayName = source.userData.originalDisplayName;
         copy.userData.placeholderLabel = source.userData.placeholderLabel;
@@ -4873,6 +5031,13 @@
       serialize: serializeComponentObject,
       validateProjectData: validateProjectDataPure,
       preservedPorts: preservedPortsFromSaved
+    },
+    // Exposed for Node tests of stage 1b engineering attachment/diagnosis.
+    _engineering: {
+      createBuiltinEngineering: createBuiltinEngineering,
+      engineeringPortFor: engineeringPortFor,
+      diagnoseComponentConnection: diagnoseComponentConnection,
+      attachEngineering: attachEngineering
     },
     _gridBounds: {
       halfSize: GRID_HALF_SIZE,

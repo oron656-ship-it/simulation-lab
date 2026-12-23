@@ -806,6 +806,91 @@
     });
     backupButton.className = "home-backup-button";
     backup.appendChild(backupButton);
+    var autoStatus = el("div", "home-backup-status", "");
+    autoStatus.setAttribute("role", "status"); autoStatus.setAttribute("aria-live", "polite");
+    function fmtTime(iso) { return iso ? new Date(iso).toLocaleString("he-IL") : "טרם"; }
+    function refreshAuto() {
+      if (!window.SimulationBackupManager) { autoStatus.textContent = "גיבוי אוטומטי לא נטען."; return; }
+      var st = window.SimulationBackupManager.status();
+      var base = "גיבוי פנימי אחרון: " + fmtTime(st.lastInternalAt) +
+        " · שמירה חיצונית אחרונה: " + fmtTime(st.lastExternalAt) +
+        (st.externalPending ? " · קובץ .simlab מוכן לשמירה ב״קבצים״" : "") +
+        (st.lastFailureReason ? " · כישלון אחרון: " + st.lastFailureReason : "") +
+        " · גיבוי פנימי מגן מתקלות רגילות אך נמחק עם נתוני האתר; רק קובץ .simlab שנשמר ב״קבצים״ עצמאי. " +
+        "אין שמירה שקטה ל״קבצים״ ב־iOS — נדרשת לחיצה. בעתיד ניתן יהיה לשמור גם ב־MEGA או Google Drive, בלי חיבור כעת.";
+      autoStatus.textContent = base;
+      autoStatus.className = "home-backup-status" + (st.lastFailureReason ? " error" : " success");
+      window.SimulationBackupManager.listRestorePoints().then(function (pts) {
+        autoStatus.textContent = base + " · נקודות שחזור תקינות: " + pts.length +
+          (pts.length ? " (חדשה ביותר: " + fmtTime(pts[0].createdAt) + ")" : "") +
+          " · " + (st.policy || "");
+        var prev = restoreSelect.value;
+        restoreSelect.innerHTML = "";
+        pts.forEach(function (pt) {
+          var opt = document.createElement("option");
+          opt.value = pt.id;
+          opt.textContent = fmtTime(pt.createdAt) + " · " +
+            (pt.purpose === "protection" ? "גיבוי הגנה" : "נקודת שחזור") +
+            " · " + (pt.kind === "full" ? "מלא" : "הדרגתי");
+          restoreSelect.appendChild(opt);
+        });
+        if (prev && pts.some(function (pt) { return pt.id === prev; })) restoreSelect.value = prev;
+      }).catch(function () {});
+    }
+    var shareBtn = btn("שמור גיבוי חיצוני ב״קבצים״", async function () {
+      try {
+        var r = await window.SimulationBackupManager.shareExternal();
+        backupStatus.textContent = r.cancelled ? "השמירה בוטלה. הקובץ עדיין מוכן." : "הגיבוי החיצוני נשמר ✓ " + r.filename;
+      } catch (e) { backupStatus.textContent = "שמירה חיצונית נכשלה ✕ " + e.message; }
+      refreshAuto();
+    });
+    shareBtn.className = "home-backup-button";
+    var restoreSelect = document.createElement("select");
+    restoreSelect.className = "home-backup-button";
+    restoreSelect.setAttribute("aria-label", "בחירת נקודת שחזור");
+    var restoreBtn = btn("שחזר את הנקודה שנבחרה לסביבה חדשה", async function () {
+      try {
+        var selectedId = restoreSelect.value;
+        if (!selectedId) throw new Error("לא נבחרה נקודת שחזור מהרשימה.");
+        var r = await window.SimulationBackupManager.restoreSelectedPoint(selectedId);
+        backupStatus.textContent = "שוחזר במלואו ואומת לסביבה חדשה ✓ פרויקטים: " + r.counts.projects +
+          " · רכיבים אישיים: " + r.counts.customComponents +
+          " · יצירה: " + (r.counts.creationProjects + r.counts.creationModels) +
+          (r.keptExistingLocalKeys && r.keptExistingLocalKeys.length
+            ? " · הגדרות קיימות לא נדרסו: " + r.keptExistingLocalKeys.join(", ") : "") +
+          ". המקור לא שונה.";
+        backupStatus.className = "home-backup-status success";
+      } catch (e) {
+        backupStatus.textContent = "שחזור נכשל ✕ " + e.message;
+        backupStatus.className = "home-backup-status error";
+      }
+      refreshAuto();
+    });
+    restoreBtn.className = "home-backup-button";
+    var fileInput = document.createElement("input");
+    fileInput.type = "file"; fileInput.accept = ".simlab,application/json"; fileInput.style.display = "none";
+    fileInput.addEventListener("change", async function () {
+      var f = fileInput.files && fileInput.files[0]; if (!f) return;
+      try {
+        var maxBytes = window.SimulationBackupManager.MAX_IMPORT_BYTES || 67108864;
+        if (f.size > maxBytes) throw new Error("הקובץ גדול מהמותר (" + Math.round(f.size / 1048576) + "MB). לא שונה דבר.");
+        var r = await window.SimulationBackupManager.restoreFromText(await f.text());
+        backupStatus.textContent = "יובא ושוחזר במלואו לסביבה חדשה ✓ פרויקטים: " + r.counts.projects +
+          " · רכיבים אישיים: " + r.counts.customComponents + ". המקור לא שונה.";
+        backupStatus.className = "home-backup-status success";
+      } catch (e) {
+        backupStatus.textContent = "ייבוא נכשל ✕ " + e.message;
+        backupStatus.className = "home-backup-status error";
+      }
+      fileInput.value = ""; refreshAuto();
+    });
+    var importBtn = btn("ייבא קובץ .simlab ושחזר לסביבה חדשה", function () { fileInput.click(); });
+    importBtn.className = "home-backup-button";
+    backup.appendChild(shareBtn); backup.appendChild(restoreSelect); backup.appendChild(restoreBtn);
+    backup.appendChild(importBtn); backup.appendChild(fileInput);
+    backup.appendChild(autoStatus);
+    window.addEventListener("simulation:backup-external-ready", refreshAuto);
+    setTimeout(refreshAuto, 6000); refreshAuto();
     backup.appendChild(backupStatus);
     home.appendChild(backup);
     document.body.appendChild(home); els.home = home;

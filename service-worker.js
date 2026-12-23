@@ -1,7 +1,7 @@
 /* Offline application shell cache. Bump CACHE_VERSION when app assets change. */
 "use strict";
 
-const CACHE_VERSION = "simulation-lab-main-shell-v58-restore-4";
+const CACHE_VERSION = "simulation-lab-main-shell-v62-backup-critical-fix";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -19,13 +19,15 @@ const APP_SHELL = [
   "./js/connectors.js?v=panel-eng-protection-55",
   "./js/connection-visuals.js?v=real-flange-1",
   "./js/custom-components.js?v=builder-exit-isolation-1",
-  "./js/components.js?v=restore-4-58",
+  "./js/engineering-schema.js?v=engineering-1b-59",
+  "./js/components.js?v=engineering-1b-59",
   "./js/builder.js?v=panel-eng-protection-55",
   "./js/assembly.js?v=assembly-core-1",
   "./js/main.js?v=local-storage-autosave-1",
   "./js/creation-boolean.js?v=panel-eng-protection-55",
   "./js/backup-export.js?v=backup-export-56",
-  "./js/home-creation.js?v=backup-export-56",
+  "./js/backup-manager.js?v=backup-critical-62",
+  "./js/home-creation.js?v=backup-critical-62",
   "./js/vendor/manifold.js?v=manifold-4.0.0",
   "./js/vendor/manifold.wasm.b64?v=manifold-4.0.0",
   "./js/register-sw.js?v=sw-update-timestamp-2"
