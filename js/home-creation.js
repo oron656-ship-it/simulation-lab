@@ -11,15 +11,75 @@
   ];
   var LABELS = {cube:"קובייה",box:"קופסה",roundedBox:"קופסה מעוגלת",plate:"לוחית",wedge:"טריז",pyramid:"פירמידה",prism3:"מנסרה משולשת",prism6:"מנסרה משושה",cylinder:"גליל",hollowCylinder:"גליל חלול",cone:"חרוט",frustum:"חרוט קטום",sphere:"כדור",hemisphere:"חצי כדור",dome:"כיפה",ellipsoid:"אליפסואיד",capsule:"קפסולה",torus:"טורוס",halfTorus:"חצי טורוס",pipe:"צינור ישר",elbow45:"קשת 45°",elbow90:"קשת 90°",tee:"טי",cross:"צלב",reducer:"מעבר קוטר",neck:"צוואר",flange:"אוגן",blindFlange:"אוגן עיוור",ring:"טבעת",disc:"דיסקה",cap:"פקק",flex:"מחבר גמיש",bolt:"בורג",nut:"אום משושה",washer:"שייבה",shaft:"ציר",bearing:"מיסב",spring:"קפיץ",gear:"גלגל שיניים",pulley:"גלגלת",handle:"ידית",handwheel:"גלגל יד",support:"תומך",leg:"רגל",base:"בסיס",profileL:"פרופיל L",profileU:"פרופיל U",profileI:"פרופיל I",squareTube:"צינור מרובע",boolean:"גוף Boolean"};
   var MAT = null, MAT2 = null;
+  /* Real engineering materials: bright/dark steel, cast iron, zinc, brass,
+     slate machine paint. No toy colours. ALL_MATS is the registry used for
+     section clipping; selection highlights clone per base material so a
+     part always returns to its own finish. */
+  var ALL_MATS = [], ENG = null;
+  function stdMat(color, roughness, metalness) {
+    var m = new THREE.MeshStandardMaterial({ color: color, roughness: roughness, metalness: metalness });
+    ALL_MATS.push(m); return m;
+  }
   function mats() {
-    if (!MAT) { MAT = new THREE.MeshStandardMaterial({ color: 0x8fb6d9, roughness: .45, metalness: .35 });
-      MAT2 = new THREE.MeshStandardMaterial({ color: 0xd9a05b, roughness: .5, metalness: .3 }); }
+    if (!MAT) { MAT = stdMat(0x8fb6d9, .45, .35); MAT2 = stdMat(0xd9a05b, .5, .3);
+      ENG = {
+        steel:  stdMat(0xb8bec6, .32, .85),   /* machined steel */
+        bright: stdMat(0xd6dade, .18, .9),    /* ground / polished */
+        dark:   stdMat(0x4a4f55, .48, .8),    /* blackened steel */
+        cast:   stdMat(0x3c4147, .72, .55),   /* cast iron */
+        zinc:   stdMat(0xaeb6ad, .42, .75),   /* galvanised */
+        brass:  stdMat(0xb08d4f, .35, .85),   /* cage / bush */
+        paint:  stdMat(0x4d6070, .55, .25),   /* slate machine paint */
+        grip:   stdMat(0x23262a, .6, .1)      /* black grip */
+      }; }
+  }
+  var highlightCache = new Map();
+  function highlightMat(base) {
+    if (!highlightCache.has(base)) {
+      var h = base.clone();
+      h.color = base.color.clone().lerp(new THREE.Color(0xf59e0b), .38);
+      h.emissive = new THREE.Color(0x5c2e00);
+      ALL_MATS.push(h); highlightCache.set(base, h);
+    }
+    return highlightCache.get(base);
   }
   function mesh(geo, mat, x, y, z, rx, ry, rz) {
     var m = new THREE.Mesh(geo, mat || MAT); m.position.set(x||0, y||0, z||0);
     m.rotation.set(rx||0, ry||0, rz||0); return m;
   }
   function cyl(r1, r2, h, seg) { return new THREE.CylinderGeometry(r1, r2, h, seg || 40); }
+  /* ----- realistic engineering-part helpers ----- */
+  function lathe(pts, seg) { /* pts: [r,y] pairs, closed profile = closed solid */
+    return new THREE.LatheGeometry(pts.map(function (a) { return new THREE.Vector2(a[0], a[1]); }), seg || 48);
+  }
+  function ringGeo(rOut, rIn, h, cham) { /* annular ring, axis Y, chamfered edges */
+    var c = cham || Math.min(.012, h * .3), y0 = -h / 2, y1 = h / 2;
+    return lathe([[rIn, y0 + c], [rIn + c, y0], [rOut - c, y0], [rOut, y0 + c],
+                  [rOut, y1 - c], [rOut - c, y1], [rIn + c, y1], [rIn, y1 - c], [rIn, y0 + c]]);
+  }
+  function helixGeo(radius, y0, y1, pitch, wire) { /* real thread / spring coil */
+    var turns = Math.max(1, (y1 - y0) / pitch), pts = [], n = Math.ceil(turns * 20);
+    for (var i = 0; i <= n; i++) { var t = i / n, a = t * turns * Math.PI * 2;
+      pts.push(new THREE.Vector3(Math.cos(a) * radius, y0 + t * (y1 - y0), Math.sin(a) * radius)); }
+    return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), n, wire, 6, false);
+  }
+  function hexShape(r) { var sh = new THREE.Shape();
+    for (var i = 0; i < 6; i++) { var a = i / 6 * Math.PI * 2 + Math.PI / 6;
+      var x = Math.cos(a) * r, y = Math.sin(a) * r; if (i === 0) sh.moveTo(x, y); else sh.lineTo(x, y); }
+    sh.closePath(); return sh; }
+  function circleHole(r, cx, cy) { var h = new THREE.Path(); h.absarc(cx || 0, cy || 0, r, 0, Math.PI * 2, true); return h; }
+  function extrudeY(shape, depth, bevel) { /* extrude, then stand it on Y axis, base at y=0 */
+    var geo = new THREE.ExtrudeGeometry(shape, { depth: depth, bevelEnabled: bevel > 0,
+      bevelThickness: bevel || 0, bevelSize: bevel || 0, bevelSegments: 1, curveSegments: 40 });
+    geo.rotateX(-Math.PI / 2); geo.translate(0, bevel || 0, 0); return geo;
+  }
+  function plateGeo(w, d, t, holeR, inset) { /* rectangular plate (XZ) with 4 real bolt holes */
+    var sh = new THREE.Shape(), x = w / 2, y = d / 2;
+    sh.moveTo(-x, -y); sh.lineTo(x, -y); sh.lineTo(x, y); sh.lineTo(-x, y); sh.closePath();
+    [[-1,-1],[1,-1],[1,1],[-1,1]].forEach(function (c) {
+      sh.holes.push(circleHole(holeR, c[0] * (x - inset), c[1] * (y - inset))); });
+    return extrudeY(sh, t, .006);
+  }
   function buildShape(kind) {
     mats(); var g = new THREE.Group(); var P = Math.PI;
     switch (kind) {
@@ -56,25 +116,137 @@
       case "disc": g.add(mesh(cyl(.36,.36,.06), MAT, 0,.03,0)); break;
       case "cap": g.add(mesh(new THREE.SphereGeometry(.24,28,14,0,P*2,0,P/2), MAT, 0,.14,0)); g.add(mesh(cyl(.24,.24,.14,28), MAT, 0,.07,0)); break;
       case "flex": for (var i=0;i<6;i++) g.add(mesh(new THREE.TorusGeometry(.2,.055,12,36), i%2?MAT2:MAT, -.4+i*.16,.26,0, 0,P/2,0)); break;
-      case "bolt": g.add(mesh(cyl(.09,.09,.55,24), MAT, 0,.28,0)); g.add(mesh(cyl(.17,.17,.14,6), MAT2, 0,.62,0)); break;
-      case "nut": g.add(mesh(cyl(.24,.24,.2,6), MAT, 0,.1,0)); break;
-      case "washer": g.add(mesh(cyl(.3,.3,.05,40), MAT, 0,.025,0)); break;
-      case "shaft": g.add(mesh(cyl(.1,.1,1.2,28), MAT, 0,.1,0, 0,0,P/2)); break;
-      case "bearing": g.add(mesh(new THREE.TorusGeometry(.3,.11,16,44), MAT, 0,.41,0)); g.add(mesh(new THREE.TorusGeometry(.17,.06,14,36), MAT2, 0,.41,0)); break;
-      case "spring": for (var j=0;j<7;j++) g.add(mesh(new THREE.TorusGeometry(.24,.04,10,36), MAT, 0,.08+j*.11,0, P/2)); break;
-      case "gear": g.add(mesh(cyl(.32,.32,.16,36), MAT, 0,.08,0));
-        for (var k=0;k<10;k++){ var a=k/10*P*2; g.add(mesh(new THREE.BoxGeometry(.13,.16,.13), MAT2, Math.cos(a)*.37,.08,Math.sin(a)*.37, 0,-a,0)); } break;
-      case "pulley": g.add(mesh(cyl(.36,.36,.14,44), MAT, 0,.07,0)); g.add(mesh(new THREE.TorusGeometry(.36,.045,12,44), MAT2, 0,.07,0, P/2)); break;
-      case "handle": g.add(mesh(new THREE.TorusGeometry(.3,.05,12,32,P), MAT, 0,.05,0)); break;
-      case "handwheel": g.add(mesh(new THREE.TorusGeometry(.36,.05,12,44), MAT, 0,.41,0));
-        g.add(mesh(cyl(.035,.035,.68,12), MAT2, 0,.41,0, 0,0,P/2)); g.add(mesh(cyl(.035,.035,.68,12), MAT2, 0,.41,0)); break;
-      case "support": g.add(mesh(new THREE.BoxGeometry(.12,.7,.12), MAT, 0,.35,0)); g.add(mesh(new THREE.BoxGeometry(.5,.08,.34), MAT2, 0,.74,0)); g.add(mesh(new THREE.BoxGeometry(.44,.06,.44), MAT, 0,.03,0)); break;
-      case "leg": g.add(mesh(cyl(.07,.09,.75,20), MAT, 0,.38,0)); g.add(mesh(cyl(.16,.18,.06,24), MAT2, 0,.03,0)); break;
-      case "base": g.add(mesh(new THREE.BoxGeometry(.9,.12,.7), MAT, 0,.06,0)); g.add(mesh(new THREE.BoxGeometry(.6,.1,.45), MAT2, 0,.17,0)); break;
-      case "profileL": g.add(mesh(new THREE.BoxGeometry(.55,.08,.9), MAT, 0,.04,0)); g.add(mesh(new THREE.BoxGeometry(.08,.55,.9), MAT, -.24,.28,0)); break;
-      case "profileU": g.add(mesh(new THREE.BoxGeometry(.6,.08,.9), MAT, 0,.04,0)); g.add(mesh(new THREE.BoxGeometry(.08,.5,.9), MAT, -.26,.25,0)); g.add(mesh(new THREE.BoxGeometry(.08,.5,.9), MAT, .26,.25,0)); break;
-      case "profileI": g.add(mesh(new THREE.BoxGeometry(.6,.08,.9), MAT, 0,.04,0)); g.add(mesh(new THREE.BoxGeometry(.6,.08,.9), MAT, 0,.56,0)); g.add(mesh(new THREE.BoxGeometry(.09,.46,.9), MAT2, 0,.3,0)); break;
-      case "squareTube": g.add(mesh(new THREE.BoxGeometry(.34,.34,1.1), MAT, 0,.17,0)); break;
+      case "bolt": /* hex head, washer face, visible thread, chamfered tip */
+        g.add(mesh(cyl(.085,.085,.5,28), ENG.steel, 0,.3,0));
+        g.add(mesh(helixGeo(.088,.06,.4,.045,.013), ENG.dark, 0,0,0));
+        g.add(mesh(cyl(.02,.085,.06,28), ENG.steel, 0,.03,0));
+        g.add(mesh(cyl(.145,.145,.028,36), ENG.bright, 0,.565,0));
+        g.add(mesh(cyl(.165,.165,.13,6), ENG.steel, 0,.645,0));
+        g.add(mesh(cyl(.125,.155,.03,6), ENG.steel, 0,.725,0)); break;
+      case "nut": { /* hex with real through-hole, chamfers, internal thread */
+        var nutShape = hexShape(.24); nutShape.holes.push(circleHole(.105));
+        g.add(mesh(extrudeY(nutShape, .17, .008), ENG.steel, 0,.015,0));
+        g.add(mesh(ringGeo(.185,.105,.035), ENG.bright, 0,.2,0));
+        g.add(mesh(ringGeo(.185,.105,.035), ENG.bright, 0,.018,0));
+        g.add(mesh(helixGeo(.1,.03,.18,.04,.011), ENG.dark, 0,0,0)); break; }
+      case "washer": /* real centre hole, chamfered faces */
+        g.add(mesh(ringGeo(.3,.13,.05,.014), ENG.zinc, 0,.025,0)); break;
+      case "shaft": /* stepped shaft, key, centre holes, circlip groove */
+        g.add(mesh(cyl(.1,.1,.62,32), ENG.bright, 0,.135,0, 0,0,P/2));
+        g.add(mesh(cyl(.135,.135,.26,32), ENG.steel, -.44,.135,0, 0,0,P/2));
+        g.add(mesh(cyl(.078,.078,.3,28), ENG.bright, .46,.135,0, 0,0,P/2));
+        g.add(mesh(cyl(.1,.078,.05,28), ENG.steel, .335,.135,0, 0,0,P/2));
+        g.add(mesh(cyl(.135,.1,.05,32), ENG.steel, -.295,.135,0, 0,0,P/2));
+        g.add(mesh(new THREE.BoxGeometry(.3,.045,.07), ENG.dark, 0,.24,0)); /* key */
+        g.add(mesh(new THREE.TorusGeometry(.1,.012,8,32), ENG.dark, .24,.135,0, 0,P/2,0)); /* groove */
+        g.add(mesh(cyl(.001,.035,.05,16), ENG.dark, -.58,.135,0, 0,0,-P/2));
+        g.add(mesh(cyl(.001,.03,.05,16), ENG.dark, .615,.135,0, 0,0,P/2)); break;
+      case "bearing": { /* outer/inner races, steel balls, brass cage */
+        var outer = mesh(ringGeo(.41,.325,.2,.02), ENG.bright, 0,.41,0, P/2);
+        var inner = mesh(ringGeo(.245,.16,.2,.02), ENG.bright, 0,.41,0, P/2);
+        g.add(outer); g.add(inner);
+        for (var bi = 0; bi < 9; bi++) { var ba = bi / 9 * P * 2;
+          g.add(mesh(new THREE.SphereGeometry(.06,18,14), ENG.bright,
+            Math.cos(ba) * .285, .41 + Math.sin(ba) * .285, 0)); }
+        g.add(mesh(new THREE.TorusGeometry(.285,.016,8,44), ENG.brass, 0,.41,.062));
+        g.add(mesh(new THREE.TorusGeometry(.285,.016,8,44), ENG.brass, 0,.41,-.062)); break; }
+      case "spring": /* round-wire coil, flat ground ends */
+        g.add(mesh(helixGeo(.22,.075,.675,.1,.038), ENG.dark, 0,0,0));
+        g.add(mesh(new THREE.TorusGeometry(.22,.038,10,40), ENG.dark, 0,.038,0, P/2));
+        g.add(mesh(new THREE.TorusGeometry(.22,.038,10,40), ENG.dark, 0,.712,0, P/2)); break;
+      case "gear": { /* true teeth, bore with keyway, hub, lightening holes */
+        var teeth = 14, root = .315, tip = .42, gs = new THREE.Shape();
+        for (var ti = 0; ti < teeth; ti++) { var a0 = ti / teeth * P * 2, step = P * 2 / teeth;
+          [[root,0],[root,.28],[tip,.42],[tip,.72],[root,.86]].forEach(function (pt, pi) {
+            var a = a0 + step * pt[1], x = Math.cos(a) * pt[0], y = Math.sin(a) * pt[0];
+            if (ti === 0 && pi === 0) gs.moveTo(x, y); else gs.lineTo(x, y); }); }
+        gs.closePath();
+        var bore = new THREE.Path(); /* bore + keyway notch at top */
+        for (var ki = 0; ki <= 48; ki++) { var ka = ki / 48 * P * 2;
+          var kr = (Math.abs(((ka - P / 2 + P * 3) % (P * 2)) - P) > P - .34) ? .145 : .11;
+          var kx = Math.cos(ka) * kr, ky = Math.sin(ka) * kr;
+          if (ki === 0) bore.moveTo(kx, ky); else bore.lineTo(kx, ky); }
+        gs.holes.push(bore);
+        for (var hi = 0; hi < 5; hi++) { var ha = hi / 5 * P * 2 + .3;
+          gs.holes.push(circleHole(.042, Math.cos(ha) * .245, Math.sin(ha) * .245)); }
+        g.add(mesh(extrudeY(gs, .15, .006), ENG.steel, 0,0,0));
+        g.add(mesh(ringGeo(.185,.11,.24,.015), ENG.dark, 0,.12,0)); break; }
+      case "pulley": { /* V-groove rim, web with holes, raised hub */
+        var rimPts = [[.3,-.07],[.375,-.07],[.385,-.035],[.335,0],[.385,.035],[.375,.07],[.3,.07],[.3,-.07]];
+        g.add(mesh(lathe(rimPts), ENG.cast, 0,.09,0));
+        var web = new THREE.Shape(); web.absarc(0, 0, .315, 0, P * 2, false);
+        web.holes.push(circleHole(.1));
+        for (var wi = 0; wi < 5; wi++) { var wa = wi / 5 * P * 2;
+          web.holes.push(circleHole(.05, Math.cos(wa) * .21, Math.sin(wa) * .21)); }
+        g.add(mesh(extrudeY(web, .07, .005), ENG.cast, 0,.025,0));
+        g.add(mesh(ringGeo(.16,.1,.18,.015), ENG.steel, 0,.09,0)); break; }
+      case "handle": { /* pull handle: bent tube, foot plates, hex bolts */
+        var curve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-.34,.05,0), new THREE.Vector3(-.34,.3,0),
+          new THREE.Vector3(-.2,.42,0), new THREE.Vector3(.2,.42,0),
+          new THREE.Vector3(.34,.3,0), new THREE.Vector3(.34,.05,0)]);
+        g.add(mesh(new THREE.TubeGeometry(curve, 40, .045, 14, false), ENG.steel, 0,0,0));
+        [-.34,.34].forEach(function (fx) {
+          g.add(mesh(plateGeo(.2,.24,.04,.032,.05), ENG.dark, fx,0,0));
+          g.add(mesh(cyl(.05,.05,.045,6), ENG.bright, fx,.062,.07));
+          g.add(mesh(cyl(.05,.05,.045,6), ENG.bright, fx,.062,-.07)); }); break; }
+      case "handwheel": { /* cast rim, 4 spokes, hub, revolving grip */
+        g.add(mesh(new THREE.TorusGeometry(.355,.052,16,52), ENG.cast, 0,.407,0));
+        for (var si = 0; si < 4; si++) { var sa = si / 4 * P * 2 + P / 4;
+          var spoke = mesh(cyl(.032,.042,.34,14), ENG.cast,
+            Math.cos(sa) * .19, .407 + Math.sin(sa) * .19, 0);
+          spoke.rotation.z = sa - P / 2; g.add(spoke); }
+        g.add(mesh(cyl(.11,.11,.16,28), ENG.cast, 0,.407,0, P/2));
+        g.add(mesh(cyl(.055,.055,.18,20), ENG.dark, 0,.407,0, P/2));
+        var grip = mesh(cyl(.045,.052,.22,20), ENG.grip, .355,.407,.16, P/2); g.add(grip);
+        g.add(mesh(cyl(.035,.035,.08,16), ENG.steel, .355,.407,.03, P/2)); break; }
+      case "support": { /* pipe support: holed base, column, gussets, V saddle */
+        g.add(mesh(plateGeo(.56,.46,.06,.04,.08), ENG.paint, 0,0,0));
+        g.add(mesh(new THREE.BoxGeometry(.14,.58,.14), ENG.paint, 0,.35,0));
+        [-1,1].forEach(function (sd) { var tri = new THREE.Shape();
+          tri.moveTo(0,0); tri.lineTo(.2 * sd,0); tri.lineTo(0,.34); tri.closePath();
+          var rib = new THREE.ExtrudeGeometry(tri, { depth: .035, bevelEnabled: false });
+          g.add(mesh(rib, ENG.paint, 0,.06,-.018)); });
+        var saddleL = mesh(new THREE.BoxGeometry(.34,.05,.3), ENG.steel, -.13,.7,0); saddleL.rotation.z = -.6; g.add(saddleL);
+        var saddleR = mesh(new THREE.BoxGeometry(.34,.05,.3), ENG.steel, .13,.7,0); saddleR.rotation.z = .6; g.add(saddleR);
+        g.add(mesh(new THREE.BoxGeometry(.16,.08,.3), ENG.paint, 0,.66,0)); break; }
+      case "leg": { /* adjustable levelling foot: pad, ball, threaded stem, lock nut */
+        g.add(mesh(lathe([[0,0],[.2,0],[.21,.03],[.16,.07],[.07,.09],[0,.09]]), ENG.cast, 0,0,0));
+        g.add(mesh(new THREE.SphereGeometry(.075,20,16), ENG.bright, 0,.13,0));
+        g.add(mesh(cyl(.055,.055,.5,20), ENG.steel, 0,.42,0));
+        g.add(mesh(helixGeo(.057,.2,.62,.05,.01), ENG.dark, 0,0,0));
+        var lockShape = hexShape(.11); lockShape.holes.push(circleHole(.058));
+        g.add(mesh(extrudeY(lockShape, .08, .005), ENG.dark, 0,.6,0)); break; }
+      case "base": { /* machine base: holed plate, raised pad, ribs */
+        g.add(mesh(plateGeo(.95,.72,.1,.045,.11), ENG.paint, 0,0,0));
+        g.add(mesh(plateGeo(.58,.44,.09,.035,.09), ENG.cast, 0,.1,0));
+        [-.36,.36].forEach(function (rx) {
+          g.add(mesh(new THREE.BoxGeometry(.05,.09,.6), ENG.paint, rx,.145,0)); }); break; }
+      case "profileL": { var ls = new THREE.Shape(); /* angle iron, filleted heel */
+        ls.moveTo(0,0); ls.lineTo(.55,0); ls.lineTo(.55,.075); ls.lineTo(.14,.075);
+        ls.quadraticCurveTo(.075,.075,.075,.14); ls.lineTo(.075,.55); ls.lineTo(0,.55); ls.closePath();
+        var lg = new THREE.ExtrudeGeometry(ls, { depth: .9, bevelEnabled: false });
+        lg.translate(-.275,0,-.45); g.add(mesh(lg, ENG.zinc, 0,0,0)); break; }
+      case "profileU": { var us = new THREE.Shape(); /* channel, real wall thickness */
+        us.moveTo(-.3,0); us.lineTo(.3,0); us.lineTo(.3,.5); us.lineTo(.225,.5);
+        us.lineTo(.225,.085); us.quadraticCurveTo(.225,.075,.2,.075); us.lineTo(-.2,.075);
+        us.quadraticCurveTo(-.225,.075,-.225,.085); us.lineTo(-.225,.5); us.lineTo(-.3,.5); us.closePath();
+        var ug = new THREE.ExtrudeGeometry(us, { depth: .9, bevelEnabled: false });
+        ug.translate(0,0,-.45); g.add(mesh(ug, ENG.zinc, 0,0,0)); break; }
+      case "profileI": { var is = new THREE.Shape(); /* I-beam */
+        is.moveTo(-.3,0); is.lineTo(.3,0); is.lineTo(.3,.075); is.lineTo(.05,.1);
+        is.lineTo(.05,.5); is.lineTo(.3,.525); is.lineTo(.3,.6); is.lineTo(-.3,.6);
+        is.lineTo(-.3,.525); is.lineTo(-.05,.5); is.lineTo(-.05,.1); is.lineTo(-.3,.075); is.closePath();
+        var ig = new THREE.ExtrudeGeometry(is, { depth: .9, bevelEnabled: false });
+        ig.translate(0,0,-.45); g.add(mesh(ig, ENG.steel, 0,0,0)); break; }
+      case "squareTube": { var ts = new THREE.Shape(); /* hollow section, real wall */
+        ts.moveTo(-.17,-.17); ts.lineTo(.17,-.17); ts.lineTo(.17,.17); ts.lineTo(-.17,.17); ts.closePath();
+        var th = new THREE.Path();
+        th.moveTo(-.135,-.135); th.lineTo(-.135,.135); th.lineTo(.135,.135); th.lineTo(.135,-.135); th.closePath();
+        ts.holes.push(th);
+        var tg = new THREE.ExtrudeGeometry(ts, { depth: 1.1, bevelEnabled: true,
+          bevelThickness: .008, bevelSize: .008, bevelSegments: 1 });
+        tg.translate(0,.17,-.55); g.add(mesh(tg, ENG.zinc, 0,0,0)); break; }
       default: throw new Error("unknown shape " + kind);
     }
     return g;
@@ -197,7 +369,9 @@
   }
   function select(part) {
     selected = part;
-    parts.forEach(function (p) { p.obj.traverse(function (o) { if (o.isMesh) o.material = (p === part) ? MAT2 : MAT; }); });
+    parts.forEach(function (p) { p.obj.traverse(function (o) { if (!o.isMesh) return;
+      if (!o.userData.baseMat) o.userData.baseMat = o.material;
+      o.material = (p === part) ? highlightMat(o.userData.baseMat) : o.userData.baseMat; }); });
     if (els.partName) els.partName.textContent = part ? part.name : "אין חלק נבחר";
     if (els.hint) els.hint.style.display = parts.length ? "none" : "block";
   }
@@ -304,7 +478,7 @@
       sectionPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), (box.min.x + box.max.x) / 2);
     }
     mats();
-    [MAT, MAT2].forEach(function (m) { m.clippingPlanes = on && sectionPlane ? [sectionPlane] : null;
+    ALL_MATS.forEach(function (m) { m.clippingPlanes = on && sectionPlane ? [sectionPlane] : null;
       m.side = on ? THREE.DoubleSide : THREE.FrontSide; m.needsUpdate = true; });
     if (preview) { preview.meshObj.material.clippingPlanes = on && sectionPlane ? [sectionPlane] : null;
       preview.meshObj.material.needsUpdate = true; }
@@ -320,6 +494,8 @@
     camera = new THREE.PerspectiveCamera(CAM_FOV, 1, .1, 100);
     scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 1.1));
     var sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(4, 7, 3); scene.add(sun);
+    var fill = new THREE.DirectionalLight(0xbfd4ea, .55); fill.position.set(-5, 3, -4); scene.add(fill);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
     var grid = new THREE.GridHelper(20, 40, 0x3b82f6, 0x1e3a5f); scene.add(grid);
     resize(); bindTouch();
     (function loop() { raf = requestAnimationFrame(loop); if (!els.env.classList.contains("open")) return;

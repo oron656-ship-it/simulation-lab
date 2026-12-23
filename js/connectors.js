@@ -3,7 +3,16 @@
   "use strict";
 
   let connections = [];
+  // Connections that cannot currently be resolved (missing component
+  // type/port, or incompatible after a catalog change) are preserved
+  // verbatim here instead of being dropped, so a later save never
+  // loses them and they reactivate if the type returns.
+  let unresolvedConnections = [];
   let sequence = 0;
+
+  function cloneConnection(item) {
+    return JSON.parse(JSON.stringify(item));
+  }
 
   function getWorldPort(object, port, THREE) {
     object.updateMatrixWorld(true);
@@ -37,7 +46,7 @@
   }
 
   function isPortOccupied(componentId, portId) {
-    return connections.some(function (connection) {
+    return connections.concat(unresolvedConnections).some(function (connection) {
       return (connection.a.componentId === componentId && connection.a.portId === portId) ||
         (connection.b.componentId === componentId && connection.b.portId === portId);
     });
@@ -155,62 +164,84 @@
       }
     });
     const next = [];
+    const unresolved = [];
     const occupied = new Set();
     (Array.isArray(savedConnections) ? savedConnections : []).forEach(function (item) {
-      if (!item || !item.a || !item.b) return;
+      if (!item || !item.a || !item.b ||
+          !item.a.componentId || !item.a.portId ||
+          !item.b.componentId || !item.b.portId) {
+        if (item && typeof item === "object") unresolved.push(cloneConnection(item));
+        return;
+      }
       const aObject = components.get(String(item.a.componentId));
       const bObject = components.get(String(item.b.componentId));
-      if (!aObject || !bObject || aObject === bObject) return;
-      const aPort = (aObject.userData.connectorPorts || []).find(function (port) { return port.id === item.a.portId; });
-      const bPort = (bObject.userData.connectorPorts || []).find(function (port) { return port.id === item.b.portId; });
-      if (!aPort || !bPort || !areCompatible(aPort, bPort)) return;
+      const aPort = aObject && (aObject.userData.connectorPorts || [])
+        .find(function (port) { return port.id === item.a.portId; });
+      const bPort = bObject && (bObject.userData.connectorPorts || [])
+        .find(function (port) { return port.id === item.b.portId; });
       const aKey = String(item.a.componentId) + "|" + String(item.a.portId);
       const bKey = String(item.b.componentId) + "|" + String(item.b.portId);
-      if (occupied.has(aKey) || occupied.has(bKey)) return;
+      if (!aObject || !bObject || aObject === bObject || !aPort || !bPort ||
+          !areCompatible(aPort, bPort) || occupied.has(aKey) || occupied.has(bKey)) {
+        unresolved.push(cloneConnection(item));
+        occupied.add(aKey);
+        occupied.add(bKey);
+        return;
+      }
       occupied.add(aKey);
       occupied.add(bKey);
-      next.push({
-        id: String(item.id || ("connection-restored-" + next.length)),
-        a: { componentId: String(item.a.componentId), portId: String(item.a.portId) },
-        b: { componentId: String(item.b.componentId), portId: String(item.b.portId) }
+      const restored = cloneConnection(item);
+      restored.id = String(item.id || ("connection-restored-" + next.length));
+      restored.a = { componentId: String(item.a.componentId), portId: String(item.a.portId) };
+      restored.b = { componentId: String(item.b.componentId), portId: String(item.b.portId) };
+      // Preserve any extra saved fields on the connection record.
+      Object.keys(item).forEach(function (key) {
+        if (key !== "id" && key !== "a" && key !== "b") restored[key] = cloneConnection(item[key]);
       });
+      next.push(restored);
     });
     connections = next;
+    unresolvedConnections = unresolved;
   }
 
   function getConnections() {
-    return connections.map(function (item) {
-      return {
-        id: item.id,
-        a: { componentId: item.a.componentId, portId: item.a.portId },
-        b: { componentId: item.b.componentId, portId: item.b.portId }
-      };
-    });
+    return connections.concat(unresolvedConnections).map(cloneConnection);
+  }
+
+  function getUnresolvedConnections() {
+    return unresolvedConnections.map(cloneConnection);
   }
 
   function isComponentConnected(componentId) {
     const id = String(componentId || "");
-    return connections.some(function (item) {
-      return item.a.componentId === id || item.b.componentId === id;
+    return connections.concat(unresolvedConnections).some(function (item) {
+      return item.a && item.b &&
+        (String(item.a.componentId) === id || String(item.b.componentId) === id);
     });
   }
 
   function removeComponentConnections(componentId) {
     const id = String(componentId || "");
-    connections = connections.filter(function (item) {
-      return item.a.componentId !== id && item.b.componentId !== id;
-    });
+    const keep = function (item) {
+      return !(item.a && item.b &&
+        (String(item.a.componentId) === id || String(item.b.componentId) === id));
+    };
+    connections = connections.filter(keep);
+    unresolvedConnections = unresolvedConnections.filter(keep);
   }
 
   function removeConnection(connectionId) {
     const id = String(connectionId || "");
-    const before = connections.length;
-    connections = connections.filter(function (item) { return item.id !== id; });
-    return connections.length !== before;
+    const before = connections.length + unresolvedConnections.length;
+    connections = connections.filter(function (item) { return String(item.id) !== id; });
+    unresolvedConnections = unresolvedConnections
+      .filter(function (item) { return String(item.id) !== id; });
+    return connections.length + unresolvedConnections.length !== before;
   }
 
   function clearConnections() {
     connections = [];
+    unresolvedConnections = [];
   }
 
   window.SimulationConnectors = {
@@ -221,6 +252,7 @@
     registerConnection: registerConnection,
     setConnections: setConnections,
     getConnections: getConnections,
+    getUnresolvedConnections: getUnresolvedConnections,
     removeConnection: removeConnection,
     isComponentConnected: isComponentConnected,
     removeComponentConnections: removeComponentConnections,

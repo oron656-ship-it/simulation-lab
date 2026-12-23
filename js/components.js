@@ -109,15 +109,257 @@
     ]
   };
 
-  function createComponent(type, THREE, customDefinition) {
+  // ---- Missing-component protection (pre-cleanup safety stage) ----
+  // A saved component whose type is no longer in the catalog must never
+  // invalidate the whole project or lose data. It loads as a clearly
+  // labelled placeholder carrying a deep copy of its complete original
+  // saved record; serialization starts from that record and overlays
+  // only the live transform/identity fields, so unknown settings, ports
+  // and future fields survive save/load byte-for-byte (as JSON values)
+  // until the type returns to the catalog and it rebuilds for real.
+  function cloneJsonValue(value) {
+    return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+  }
+  function isKnownComponentType(type, customDefinition) {
+    if (CATALOG.some(function (item) { return item.id === type; })) return true;
+    if (type !== "customFlangedSpool") return false;
+    const custom = typeof window !== "undefined" && window.SimulationCustomComponents;
+    return !!(custom && custom.validateDefinition &&
+      custom.validateDefinition(customDefinition).valid);
+  }
+  function preservedPortsFromSaved(saved) {
+    const source = [saved.connectorPorts, saved.ports, saved.snapPoints]
+      .find(function (value) { return Array.isArray(value); }) || [];
+    return source.filter(function (port) {
+      return port && typeof port === "object";
+    }).map(function (port, index) {
+      const copy = cloneJsonValue(port);
+      const position = Array.isArray(copy.position) && copy.position.length === 3 &&
+        copy.position.every(Number.isFinite)
+        ? copy.position.slice()
+        : [copy.x, copy.y, copy.z].map(function (v) { return Number.isFinite(v) ? v : 0; });
+      const axis = Array.isArray(copy.axis) && copy.axis.length === 3 &&
+        copy.axis.every(Number.isFinite)
+        ? copy.axis.slice()
+        : [copy.dx, copy.dy, copy.dz].map(function (v) { return Number.isFinite(v) ? v : 0; });
+      if (!axis.some(function (v) { return Math.abs(v) > 1e-9; })) axis[0] = 1;
+      return Object.assign(copy, {
+        id: String(copy.id || (saved.type + "-fluid-" + index)),
+        system: copy.system || copy.kind || "fluid",
+        interfaceType: copy.interfaceType || "generic-fluid",
+        nominalDiameter: copy.nominalDiameter != null ? copy.nominalDiameter
+          : (copy.dn != null ? copy.dn : null),
+        gender: copy.gender || "neutral",
+        position: position,
+        axis: axis
+      });
+    });
+  }
+  function createMissingComponentPlaceholder(savedInput, THREE) {
+    const saved = savedInput && typeof savedInput === "object"
+      ? cloneJsonValue(savedInput) : { type: String(savedInput || "unknown") };
+    if (!saved.type) saved.type = "unknown";
+    const originalName = typeof saved.name === "string" && saved.name
+      ? saved.name : saved.type;
+    const label = "רכיב חסר: " + originalName + " (" + saved.type + ")";
+    const dims = saved.dimensions && typeof saved.dimensions === "object"
+      ? saved.dimensions : {};
+    function dim(keys, fallback) {
+      for (const key of keys) {
+        if (Number.isFinite(dims[key]) && dims[key] > 0) return dims[key];
+      }
+      return fallback;
+    }
+    const width = Math.min(5, dim(["length", "width", "diameter", "nominalDiameter"], 0.6));
+    const depth = Math.min(5, dim(["width", "diameter", "nominalDiameter", "length"], 0.6));
+    const height = Math.min(5, dim(["height", "diameter", "nominalDiameter"], 0.6));
+    const group = new THREE.Group();
+    group.name = label;
+    group.userData.componentType = saved.type;
+    group.userData.componentId = typeof saved.id === "string" && saved.id
+      ? saved.id
+      : saved.type + "-" + Date.now() + "-" + Math.floor(Math.random() * 10000);
+    group.userData.displayName = label;
+    group.userData.originalDisplayName = originalName;
+    group.userData.missingComponent = true;
+    group.userData.placeholderLabel = label;
+    group.userData.preservedComponentData = saved;
+    group.userData.dimensions = cloneJsonValue(saved.dimensions || {});
+    group.userData.baseDimensions = cloneJsonValue(
+      saved.baseDimensions || saved.dimensions || {});
+    group.userData.transformSpace = saved.transformSpace === "global" ? "global" : "local";
+    group.userData.snapEnabled = saved.snapEnabled !== false;
+    group.userData.customId = saved.customId || null;
+    group.userData.customDefinition = cloneJsonValue(saved.customDefinition || null);
+    group.userData.connectorPorts = preservedPortsFromSaved(saved);
+    group.userData.snapPoints = group.userData.connectorPorts.map(function (port) {
+      return {
+        x: port.position[0], y: port.position[1], z: port.position[2],
+        dx: port.axis[0], dy: port.axis[1], dz: port.axis[2],
+        bore: port.flangeBoreDiameter || port.bore || null,
+        dn: port.nominalDiameter || null, kind: port.system || "fluid"
+      };
+    });
+    const fill = new THREE.Mesh(
+      new THREE.BoxGeometry(width, height, depth),
+      new THREE.MeshStandardMaterial({
+        color: 0xe07b24, transparent: true, opacity: 0.28,
+        metalness: 0.05, roughness: 0.8, depthWrite: false
+      }));
+    fill.position.y = height / 2;
+    fill.name = "missing-component-placeholder";
+    fill.userData.placeholderLabel = label;
+    group.add(fill);
+    const edges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(fill.geometry),
+      new THREE.LineBasicMaterial({ color: 0xff9f2e }));
+    edges.position.copy(fill.position);
+    edges.name = "missing-component-edges";
+    group.add(edges);
+    // Diagonal cross on the front face: unmistakably "not the real part".
+    const crossGeometry = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-width / 2, 0, depth / 2 + 0.002),
+      new THREE.Vector3(width / 2, height, depth / 2 + 0.002),
+      new THREE.Vector3(-width / 2, height, depth / 2 + 0.002),
+      new THREE.Vector3(width / 2, 0, depth / 2 + 0.002)
+    ]);
+    const cross = new THREE.LineSegments(crossGeometry,
+      new THREE.LineBasicMaterial({ color: 0xff9f2e }));
+    cross.name = "missing-component-cross";
+    group.add(cross);
+    group.traverse(function (child) {
+      if (child.isMesh) child.userData.parentComponent = group;
+    });
+    return group;
+  }
+  function serializeComponentObject(object) {
+    const data = object.userData || {};
+    const preserved = data.preservedComponentData &&
+      typeof data.preservedComponentData === "object"
+      ? cloneJsonValue(data.preservedComponentData) : {};
+    const rotation = [object.rotation.x, object.rotation.y, object.rotation.z];
+    if (Array.isArray(preserved.rotation) && preserved.rotation.length === 4) {
+      rotation.push(object.rotation.order || preserved.rotation[3] || "XYZ");
+    }
+    return Object.assign(preserved, {
+      id: data.componentId,
+      type: data.componentType,
+      name: data.missingComponent
+        ? (data.originalDisplayName || preserved.name || "")
+        : (data.displayName || ""),
+      position: object.position.toArray(),
+      rotation: rotation,
+      scale: object.scale.toArray(),
+      dimensions: cloneJsonValue(data.dimensions || {}),
+      baseDimensions: cloneJsonValue(data.baseDimensions || data.dimensions || {}),
+      transformSpace: data.transformSpace === "global" ? "global" : "local",
+      snapEnabled: data.snapEnabled !== false,
+      customId: data.customId || null,
+      customDefinition: cloneJsonValue(data.customDefinition || null)
+    });
+  }
+  function jsonValueIsSafe(value, depth) {
+    if ((depth || 0) > 30) return false;
+    if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+    if (typeof value === "number") return Number.isFinite(value);
+    if (Array.isArray(value)) {
+      return value.every(function (item) { return jsonValueIsSafe(item, (depth || 0) + 1); });
+    }
+    if (value && typeof value === "object") {
+      return Object.keys(value).every(function (key) {
+        return jsonValueIsSafe(value[key], (depth || 0) + 1);
+      });
+    }
+    return false;
+  }
+  // Pure project validation: an unknown component type is NOT an error
+  // (it becomes a placeholder); only structurally corrupt data is.
+  function validateProjectDataPure(data) {
+    if (!data || data.format !== "simulation-lab-project" || data.dataVersion !== 1 ||
+        !Array.isArray(data.components) || data.components.length > 500) {
+      return { valid: false, reason: "מבנה הפרויקט אינו תקין." };
+    }
+    const ids = new Set();
+    for (const saved of data.components) {
+      if (!saved || typeof saved !== "object" || Array.isArray(saved) ||
+          typeof saved.type !== "string" || !saved.type || saved.type.length > 200 ||
+          typeof saved.id !== "string" || !saved.id || saved.id.length > 200 ||
+          ids.has(saved.id) || !jsonValueIsSafe(saved)) {
+        return { valid: false, reason: "נמצא רכיב לא תקין או מזהה כפול." };
+      }
+      ids.add(saved.id);
+      for (const key of ["position", "scale"]) {
+        const values = saved[key];
+        if (!Array.isArray(values) || values.length !== 3 ||
+            !values.every(function (value) { return Number.isFinite(value); })) {
+          return { valid: false, reason: "נמצאו נתוני מיקום או שינוי צורה לא תקינים." };
+        }
+      }
+      const rotation = saved.rotation;
+      const validRotationOrder = rotation && rotation.length === 4 &&
+        ["XYZ", "YZX", "ZXY", "XZY", "YXZ", "ZYX"].includes(rotation[3]);
+      if (!Array.isArray(rotation) ||
+          (rotation.length !== 3 && !validRotationOrder) ||
+          !rotation.slice(0, 3).every(function (value) { return Number.isFinite(value); })) {
+        return { valid: false, reason: "נמצאו נתוני מיקום או שינוי צורה לא תקינים." };
+      }
+      if (saved.position.some(function (value) { return Math.abs(value) > 10000; }) ||
+          saved.rotation.slice(0, 3).some(function (value) { return Math.abs(value) > 100000; }) ||
+          saved.scale.some(function (value) { return value <= 0 || value > 100; })) {
+        return { valid: false, reason: "נמצאו נתוני רכיב מחוץ לטווח בטוח." };
+      }
+      const known = isKnownComponentType(saved.type, saved.customDefinition);
+      for (const key of ["dimensions", "baseDimensions"]) {
+        const dimensions = saved[key] || {};
+        if (!dimensions || typeof dimensions !== "object" || Array.isArray(dimensions)) {
+          return { valid: false, reason: "נתוני מידות הרכיב אינם תקינים." };
+        }
+        if (known) {
+          for (const dimensionKey of Object.keys(dimensions)) {
+            if (dimensionKey !== "unit" &&
+                (!Number.isFinite(dimensions[dimensionKey]) || dimensions[dimensionKey] <= 0)) {
+              return { valid: false, reason: "נמצאה מידת רכיב לא תקינה." };
+            }
+          }
+        }
+      }
+    }
+    if (data.connections !== undefined) {
+      if (!Array.isArray(data.connections) || data.connections.length > 5000 ||
+          !data.connections.every(function (connection) {
+            return connection && typeof connection === "object" &&
+              connection.a && connection.b &&
+              typeof connection.a.componentId === "string" && connection.a.componentId &&
+              typeof connection.a.portId === "string" && connection.a.portId &&
+              typeof connection.b.componentId === "string" && connection.b.componentId &&
+              typeof connection.b.portId === "string" && connection.b.portId &&
+              jsonValueIsSafe(connection);
+          })) {
+        return { valid: false, reason: "נתוני החיבורים אינם תקינים." };
+      }
+    }
+    return { valid: true, componentIds: ids };
+  }
+
+  function createComponent(type, THREE, customDefinition, savedData) {
+    if (!isKnownComponentType(type, customDefinition)) {
+      const saved = savedData && typeof savedData === "object"
+        ? cloneJsonValue(savedData) : { type: type };
+      saved.type = type;
+      if (customDefinition !== undefined && saved.customDefinition === undefined) {
+        saved.customDefinition = cloneJsonValue(customDefinition);
+      }
+      return createMissingComponentPlaceholder(saved, THREE);
+    }
     // Custom parametric parts (v45) are built by their own module from
     // the embedded definition; they expose the exact same userData
     // contract (componentId/connectorPorts/dimensions) as built-ins.
     if (type === "customFlangedSpool") {
-      if (!window.SimulationCustomComponents) {
-        throw new Error("מודול הרכיבים המותאמים לא נטען.");
+      const customObject = window.SimulationCustomComponents.build(customDefinition, THREE);
+      if (savedData && typeof savedData === "object") {
+        customObject.userData.preservedComponentData = cloneJsonValue(savedData);
       }
-      return window.SimulationCustomComponents.build(customDefinition, THREE);
+      return customObject;
     }
     const group = new THREE.Group();
     group.userData.componentType = type;
@@ -475,7 +717,11 @@
       };
     });
 
-    group.userData.displayName = CATALOG.find(function (item) { return item.id === type; }).name;
+    const catalogItem = CATALOG.find(function (item) { return item.id === type; });
+    group.userData.displayName = catalogItem ? catalogItem.name : type;
+    if (savedData && typeof savedData === "object") {
+      group.userData.preservedComponentData = cloneJsonValue(savedData);
+    }
     group.traverse(function (child) {
       if (child.isMesh) child.userData.parentComponent = group;
     });
@@ -1002,7 +1248,7 @@
     panel.setAttribute("aria-label", "ספריית רכיבים הנדסיים");
     panel.hidden = true;
     panel.innerHTML =
-      '<div class="component-library-header"><strong>ספריית רכיבים</strong><button type="button" id="open-component-manager">ניהול רכיבים</button><button type="button" id="open-assembly-manager">מבנה מכלולים</button><button type="button" id="close-component-library" aria-label="סגור ספרייה">✕</button></div>' +
+      '<div class="component-library-header"><strong>רכיבים</strong><button type="button" id="open-component-manager">ניהול רכיבים</button><button type="button" id="open-assembly-manager">מבנה מכלולים</button><button type="button" id="close-component-library" aria-label="סגור ספרייה">✕</button></div>' +
       '<p class="component-library-hint">אבני בניין: בחר רכיב, הצב וסדר בעצמך. אין בנייה אוטומטית.</p>' +
       ["מכלים ומכונות", "אביזרי צנרת", "קו משאבה", "מפעל"].map(function (category) {
         return '<h3 class="component-library-group">' + category + '</h3>' +
@@ -1015,11 +1261,27 @@
                    tee: "┬", reducer: "▽", cap: "⬤", strainer: "Y", checkValve: "➔",
                    flexibleConnector: "∿", pressureGaugeSpool: "◔", pipeSupport: "⊥",
                    drain: "↓", vent: "↑" }[item.id] || "•") + '</span>' +
-                '<span><strong>' + item.name + '</strong><small>' + item.description + '</small></span></button>';
+                '<span class="component-card-text"><strong class="component-card-name">' + item.name + '</strong><small class="component-card-desc">' + item.description + '</small></span></button>';
             }).join("") + '</div>';
       }).join("") +
       '<p id="component-library-status" role="status">טוען את הפרויקט השמור...</p>';
+    panel.setAttribute("data-no-camera-gesture", "");
     workspace.appendChild(panel);
+    // v54 full touch isolation: touches/scrolls inside the components
+    // bottom sheet never reach the scene camera or component dragging
+    // (camera.js also excludes #component-library explicitly). Clicks
+    // are not stopped, so adding a component still works. Scene drags
+    // never open/close/move this panel: selection no longer closes it;
+    // only the close button or explicitly adding a component does.
+    ["pointerdown", "pointermove", "pointerup", "pointercancel",
+     "touchstart", "touchmove", "touchend", "touchcancel",
+     "mousedown", "mousemove", "mouseup", "wheel", "dblclick",
+     "contextmenu", "gesturestart", "gesturechange", "gestureend"]
+      .forEach(function (type) {
+        panel.addEventListener(type, function (event) {
+          event.stopPropagation();
+        }, { passive: true });
+      });
 
     const manager = document.createElement("section");
     manager.id = "component-manager";
@@ -1230,6 +1492,9 @@
         const first = remaining.values().next().value;
         const group = boundsClosure([first]);
         group.forEach(function (object) { remaining.delete(object); });
+        if (group.some(function (object) { return object.userData.missingComponent; })) {
+          continue;
+        }
         const result = clampObjectsToGrid(group, {
           expand: false, centerIfOversize: true, notify: false
         });
@@ -1308,6 +1573,7 @@
           const objectA = byId.get(String(connection.a.componentId));
           const objectB = byId.get(String(connection.b.componentId));
           if (!objectA || !objectB) return;
+          if (objectA.userData.missingComponent || objectB.userData.missingComponent) return;
           const portA = portOf(objectA, connection.a.portId);
           const portB = portOf(objectB, connection.b.portId);
           if (!portA || !portB) return;
@@ -1375,6 +1641,7 @@
         const objectA = byId.get(String(connection.a.componentId));
         const objectB = byId.get(String(connection.b.componentId));
         if (!objectA || !objectB) return;
+        if (objectA.userData.missingComponent || objectB.userData.missingComponent) return;
         const portA = portOf(objectA, connection.a.portId);
         const portB = portOf(objectB, connection.b.portId);
         if (portA && portB &&
@@ -1512,8 +1779,11 @@
         const data = object.userData;
         const componentId = String(data.componentId);
         liveIds.add(componentId);
+        const existing = byComponentId.get(componentId);
         const nodeData = {
-          name: data.displayName || data.componentType,
+          name: data.missingComponent && existing
+            ? existing.name
+            : (data.displayName || data.componentType),
           type: data.componentType,
           componentId: componentId,
           transform: {
@@ -1521,10 +1791,13 @@
             rotation: [object.rotation.x, object.rotation.y, object.rotation.z],
             scale: object.scale.toArray()
           },
-          properties: { dimensions: Object.assign({}, data.dimensions || {}) },
-          metadata: { displayName: data.displayName || "", source: "scene-component" }
+          properties: data.missingComponent && existing
+            ? cloneJsonValue(existing.properties || {})
+            : { dimensions: Object.assign({}, data.dimensions || {}) },
+          metadata: data.missingComponent && existing
+            ? cloneJsonValue(existing.metadata || {})
+            : { displayName: data.displayName || "", source: "scene-component" }
         };
-        const existing = byComponentId.get(componentId);
         if (existing) {
           assemblyModel.updateNode(existing.id, nodeData);
         } else {
@@ -1550,23 +1823,7 @@
       const components = [];
       sceneApi.scene.traverse(function (object) {
         if (!object.userData || !object.userData.componentId || !object.userData.componentType) return;
-        components.push({
-          id: object.userData.componentId,
-          type: object.userData.componentType,
-          name: object.userData.displayName || "",
-          position: object.position.toArray(),
-          rotation: [object.rotation.x, object.rotation.y, object.rotation.z],
-          scale: object.scale.toArray(),
-          dimensions: Object.assign({}, object.userData.dimensions || {}),
-          baseDimensions: Object.assign({}, object.userData.baseDimensions || object.userData.dimensions || {}),
-          transformSpace: object.userData.transformSpace === "global" ? "global" : "local",
-          snapEnabled: object.userData.snapEnabled !== false,
-          // Custom parts embed their full definition so the project
-          // restores identically even if the personal library changed.
-          customId: object.userData.customId || null,
-          customDefinition: object.userData.customDefinition
-            ? JSON.parse(JSON.stringify(object.userData.customDefinition)) : null
-        });
+        components.push(serializeComponentObject(object));
       });
       return {
         format: "simulation-lab-project",
@@ -1659,35 +1916,25 @@
         });
         data.components.forEach(function (saved) {
           let object = existing.get(String(saved.id));
-          if (object && object.userData.componentType !== saved.type) {
+          const typeReturned = object && object.userData.missingComponent &&
+            isKnownComponentType(saved.type, saved.customDefinition);
+          if (object && (object.userData.componentType !== saved.type || typeReturned)) {
             sceneApi.scene.remove(object);
             disposeComponent(object);
             object = null;
           }
           if (!object) {
-            object = createComponent(saved.type, THREE, saved.customDefinition);
-            object.userData.componentId = saved.id;
+            object = createComponent(saved.type, THREE, saved.customDefinition, saved);
             sceneApi.scene.add(object);
-          }
-          if (saved.type === "customFlangedSpool" && object.userData.customDefinition &&
+          } else if (saved.type === "customFlangedSpool" && object.userData.customDefinition &&
               JSON.stringify(object.userData.customDefinition.parameters) !==
               JSON.stringify(saved.customDefinition && saved.customDefinition.parameters)) {
             sceneApi.scene.remove(object);
             disposeComponent(object);
-            object = createComponent(saved.type, THREE, saved.customDefinition);
-            object.userData.componentId = saved.id;
+            object = createComponent(saved.type, THREE, saved.customDefinition, saved);
             sceneApi.scene.add(object);
           }
-          object.userData.displayName = saved.name || object.userData.displayName;
-          object.position.fromArray(saved.position);
-          object.rotation.order = saved.rotation[3] || "XYZ";
-          object.rotation.set(saved.rotation[0], saved.rotation[1], saved.rotation[2]);
-          object.scale.fromArray(saved.scale);
-          object.userData.dimensions = Object.assign({}, object.userData.dimensions || {}, saved.dimensions || {});
-          object.userData.baseDimensions = Object.assign({}, object.userData.dimensions, saved.baseDimensions || {});
-          object.userData.transformSpace = saved.transformSpace === "global" ? "global" : "local";
-          object.userData.snapEnabled = saved.snapEnabled !== false;
-          object.updateMatrixWorld(true);
+          applySavedComponentData(object, saved, data.editor);
         });
         count = data.components.length;
         if (window.SimulationAssembly) {
@@ -1814,57 +2061,8 @@
     }
 
     function validateProjectData(data) {
-      if (!data || data.format !== "simulation-lab-project" || data.dataVersion !== 1 ||
-          !Array.isArray(data.components) || data.components.length > 500) {
-        return { valid: false, reason: "מבנה הפרויקט אינו תקין." };
-      }
-      const ids = new Set();
-      for (const saved of data.components) {
-        if (!saved || typeof saved !== "object" ||
-            !(CATALOG.some(function (item) { return item.id === saved.type; }) ||
-              (saved.type === "customFlangedSpool" && window.SimulationCustomComponents &&
-               window.SimulationCustomComponents.validateDefinition(saved.customDefinition).valid)) ||
-            typeof saved.id !== "string" || !saved.id || saved.id.length > 200 || ids.has(saved.id)) {
-          return { valid: false, reason: "נמצא רכיב לא תקין או מזהה כפול." };
-        }
-        ids.add(saved.id);
-        for (const key of ["position", "scale"]) {
-          const values = saved[key];
-          if (!Array.isArray(values) || values.length !== 3 ||
-              !values.every(function (value) { return Number.isFinite(value); })) {
-            return { valid: false, reason: "נמצאו נתוני מיקום או שינוי צורה לא תקינים." };
-          }
-        }
-        // Older saves used Euler.toArray(), which includes a fourth rotation-order value.
-        const rotation = saved.rotation;
-        const validRotationOrder = rotation && rotation.length === 4 &&
-          ["XYZ", "YZX", "ZXY", "XZY", "YXZ", "ZYX"].includes(rotation[3]);
-        if (!Array.isArray(rotation) ||
-            (rotation.length !== 3 && !validRotationOrder) ||
-            !rotation.slice(0, 3).every(function (value) { return Number.isFinite(value); })) {
-          return { valid: false, reason: "נמצאו נתוני מיקום או שינוי צורה לא תקינים." };
-        }
-        if (saved.position.some(function (value) { return Math.abs(value) > 10000; }) ||
-            saved.rotation.some(function (value) { return Math.abs(value) > 100000; }) ||
-            saved.scale.some(function (value) { return value <= 0 || value > 100; })) {
-          return { valid: false, reason: "נמצאו נתוני רכיב מחוץ לטווח בטוח." };
-        }
-        for (const key of ["dimensions", "baseDimensions"]) {
-          const dimensions = saved[key] || {};
-          if (!dimensions || typeof dimensions !== "object" || Array.isArray(dimensions)) {
-            return { valid: false, reason: "נתוני מידות הרכיב אינם תקינים." };
-          }
-          for (const dimensionKey of Object.keys(dimensions)) {
-            if (dimensionKey !== "unit" &&
-                (!Number.isFinite(dimensions[dimensionKey]) || dimensions[dimensionKey] <= 0)) {
-              return { valid: false, reason: "נמצאה מידת רכיב לא תקינה." };
-            }
-          }
-        }
-      }
-      if (data.connections !== undefined && !Array.isArray(data.connections)) {
-        return { valid: false, reason: "נתוני החיבורים אינם תקינים." };
-      }
+      const result = validateProjectDataPure(data);
+      if (!result.valid) return result;
       if (data.assembly !== undefined && data.assembly !== null) {
         if (!window.SimulationAssembly || typeof window.SimulationAssembly.create !== "function") {
           return { valid: false, reason: "מודול המכלולים אינו זמין לטעינת נתוני ההרכבה." };
@@ -1872,21 +2070,61 @@
         try {
           const candidateAssembly = window.SimulationAssembly.create({ data: data.assembly });
           const assemblyValidation = candidateAssembly.validate();
-          if (!assemblyValidation.valid) {
-            return { valid: false, reason: "נתוני המכלול אינם תקינים: " + assemblyValidation.errors.join(" ") };
+          const realErrors = assemblyValidation.errors.filter(function (error) {
+            return error !== "המכלול ריק.";
+          });
+          if (realErrors.length) {
+            return { valid: false, reason: "נתוני המכלול אינם תקינים: " + realErrors.join(" ") };
           }
           const linkedIds = new Set();
           candidateAssembly.getNodes().forEach(function (node) {
             if (!node.componentId) return;
             if (linkedIds.has(node.componentId)) throw new Error("רכיב מקושר יותר מפעם אחת למכלול.");
             linkedIds.add(node.componentId);
-            if (!ids.has(node.componentId)) throw new Error("המכלול מפנה לרכיב שאינו קיים בפרויקט.");
+            if (!result.componentIds.has(node.componentId)) throw new Error("המכלול מפנה לרכיב שאינו קיים בפרויקט.");
           });
         } catch (assemblyError) {
           return { valid: false, reason: "נתוני המכלול אינם תקינים: " + (assemblyError.message || "שגיאה") };
         }
       }
       return { valid: true };
+    }
+
+    // Apply one saved record to a scene object (known type or missing
+    // placeholder). The complete original record is retained on the
+    // object so the next save reproduces it exactly.
+    function applySavedComponentData(object, saved, editorFallback) {
+      object.userData.componentId = saved.id;
+      object.userData.preservedComponentData = cloneJsonValue(saved);
+      if (!object.userData.missingComponent) {
+        object.userData.displayName = saved.name || object.userData.displayName;
+      }
+      object.position.fromArray(saved.position);
+      object.rotation.order = saved.rotation[3] || "XYZ";
+      object.rotation.set(saved.rotation[0], saved.rotation[1], saved.rotation[2]);
+      object.scale.fromArray(saved.scale);
+      if (saved.dimensions && Object.keys(saved.dimensions).length) {
+        object.userData.dimensions = cloneJsonValue(saved.dimensions);
+      }
+      if (saved.baseDimensions && Object.keys(saved.baseDimensions).length) {
+        object.userData.baseDimensions = cloneJsonValue(saved.baseDimensions);
+      } else if (!object.userData.baseDimensions) {
+        object.userData.baseDimensions = cloneJsonValue(object.userData.dimensions || {});
+      }
+      object.userData.transformSpace =
+        saved.transformSpace === "global" || saved.transformSpace === "local"
+          ? saved.transformSpace
+          : (editorFallback && editorFallback.transformSpace === "global" ? "global" : "local");
+      object.userData.snapEnabled = typeof saved.snapEnabled === "boolean"
+        ? saved.snapEnabled
+        : (editorFallback && typeof editorFallback.snapEnabled === "boolean"
+          ? editorFallback.snapEnabled : true);
+      object.updateMatrixWorld(true);
+      return object;
+    }
+    function createFromSaved(saved) {
+      return applySavedComponentData(
+        createComponent(saved.type, THREE, saved.customDefinition, saved), saved, null);
     }
 
     async function restoreLocalProject() {
@@ -1927,22 +2165,9 @@
               : window.SimulationAssembly.create({ name: "המכלול הראשי" });
           }
           data.components.forEach(function (saved) {
-            const object = createComponent(saved.type, THREE, saved.customDefinition);
-            object.userData.componentId = saved.id;
-            object.userData.displayName = saved.name || object.userData.displayName;
-            object.position.fromArray(saved.position);
-            object.rotation.order = saved.rotation[3] || "XYZ";
-            object.rotation.set(saved.rotation[0], saved.rotation[1], saved.rotation[2]);
-            object.scale.fromArray(saved.scale);
-            object.userData.dimensions = Object.assign({}, object.userData.dimensions || {}, saved.dimensions || {});
-            object.userData.baseDimensions = Object.assign({}, object.userData.dimensions, saved.baseDimensions || {});
-            object.userData.transformSpace = saved.transformSpace === "global" || saved.transformSpace === "local"
-            ? saved.transformSpace
-            : (data && data.editor && data.editor.transformSpace === "global" ? "global" : "local");
-            object.userData.snapEnabled = typeof saved.snapEnabled === "boolean"
-              ? saved.snapEnabled
-              : (data && data.editor && typeof data.editor.snapEnabled === "boolean" ? data.editor.snapEnabled : true);
-          sceneApi.scene.add(object);
+            const object = createComponent(saved.type, THREE, saved.customDefinition, saved);
+            applySavedComponentData(object, saved, data.editor);
+            sceneApi.scene.add(object);
             count += 1;
           });
         }
@@ -3351,7 +3576,11 @@
       if (!selected || !storageReady) return;
       const source = selected;
       const copy = createComponent(source.userData.componentType, THREE,
-        source.userData.customDefinition);
+        source.userData.customDefinition,
+        source.userData.preservedComponentData
+          ? cloneJsonValue(source.userData.preservedComponentData) : undefined);
+      copy.userData.componentId = source.userData.componentType + "-" +
+        Date.now() + "-" + Math.floor(Math.random() * 10000);
       copy.position.copy(source.position).add(new THREE.Vector3(0.7, 0, 0.7));
       copy.quaternion.copy(source.quaternion);
       copy.scale.copy(source.scale);
@@ -3360,6 +3589,10 @@
       copy.userData.transformSpace = source.userData.transformSpace;
       copy.userData.snapEnabled = source.userData.snapEnabled;
       copy.userData.displayName = source.userData.displayName;
+      if (source.userData.missingComponent) {
+        copy.userData.originalDisplayName = source.userData.originalDisplayName;
+        copy.userData.placeholderLabel = source.userData.placeholderLabel;
+      }
       sceneApi.scene.add(copy);
       count += 1;
       enforceFloorClearance(copy);
@@ -3806,6 +4039,8 @@
     }
     function updateDimensionReadout() {
       if (!selected || !selected.userData.baseDimensions) return;
+      // Never rewrite a missing component's preserved dimensions.
+      if (selected.userData.missingComponent) return;
       const base = selected.userData.baseDimensions;
       const dims = selected.userData.dimensions || {};
       const scale = selected.scale;
@@ -4130,7 +4365,9 @@
       const dims = selected.userData.dimensions || {};
       const dimensionBox = properties.querySelector("#component-dimensions");
       dimensionBox.innerHTML = "";
-      Object.keys(dims).filter(function (key) { return key !== "unit"; }).forEach(function (key) {
+      Object.keys(dims).filter(function (key) {
+        return key !== "unit" && Number.isFinite(dims[key]);
+      }).forEach(function (key) {
         const label = document.createElement("label");
         label.textContent = ({ height: "גובה", width: "רוחב", diameter: "קוטר", nominalDiameter: "קוטר נומינלי", length: "אורך" }[key] || key);
         const input = document.createElement("input");
@@ -4558,7 +4795,6 @@
         dockStatus.textContent = "הרכיב מחובר; שינוי גודל יזיז את המחוברים איתו על אותו ציר ישר.";
       }
       showProperties(true);
-      showLibrary(false);
       refreshComponentManager();
     }
 
@@ -4597,6 +4833,7 @@
         const gridMessage = takeGridNotice();
         status.textContent = object.userData.displayName + " נוסף למרכז אזור העבודה.";
         selectObject(object);
+        showLibrary(false);
         if (typeof sceneApi.focusOn === "function") sceneApi.focusOn(object);
         // Persist newly created components immediately instead of waiting for the debounce.
         status.textContent = gridMessage || "שומר את הפרויקט...";
@@ -4759,6 +4996,7 @@
         });
         const gridMessage = takeGridNotice();
         selectObject(object);
+        showLibrary(false);
         if (typeof sceneApi.focusOn === "function") sceneApi.focusOn(object);
         dockStatus.textContent = gridMessage ||
           (object.userData.displayName + " נוסף לסצנה. גרור וסדר בעצמך.");
@@ -4824,6 +5062,14 @@
       minVerticalSine: STABLE_DRAG_MIN_VERTICAL_SINE,
       basis: stableDragBasis,
       delta: stableDragDelta
+    },
+    _missingComponent: {
+      isKnownType: isKnownComponentType,
+      createPlaceholder: createMissingComponentPlaceholder,
+      createComponent: createComponent,
+      serialize: serializeComponentObject,
+      validateProjectData: validateProjectDataPure,
+      preservedPorts: preservedPortsFromSaved
     },
     _gridBounds: {
       halfSize: GRID_HALF_SIZE,
