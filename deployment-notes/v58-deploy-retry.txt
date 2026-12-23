@@ -1,0 +1,4 @@
+Technical deployment trigger only.
+The application source is unchanged.
+Target application state: v58 commit 603c0ab1945baf391e669774a8962269e55b562c.
+The v62 review snapshot remains preserved on backup-v62-review.
