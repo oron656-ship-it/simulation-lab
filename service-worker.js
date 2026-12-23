@@ -1,7 +1,7 @@
 /* Offline application shell cache. Bump CACHE_VERSION when app assets change. */
 "use strict";
 
-const CACHE_VERSION = "simulation-lab-main-shell-v48-creation-stage1";
+const CACHE_VERSION = "simulation-lab-main-shell-v49-creation-drag-save";
 const APP_SHELL = [
   "./",
   "./index.html",

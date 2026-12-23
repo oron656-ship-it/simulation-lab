@@ -82,7 +82,7 @@
 
   /* ---------- storage ---------- */
   function loadStore() { try { return JSON.parse(localStorage.getItem(LS_KEY) || "{}"); } catch (e) { return {}; } }
-  function saveStore(s) { try { localStorage.setItem(LS_KEY, JSON.stringify(s)); } catch (e) {} }
+  function saveStore(s) { try { localStorage.setItem(LS_KEY, JSON.stringify(s)); return true; } catch (e) { return false; } }
 
   /* ---------- state ---------- */
   var parts = [], selected = null, counter = 0, undoStack = [], redoStack = [];
@@ -90,6 +90,24 @@
   var renderer = null, scene = null, camera = null, raf = 0;
   var cam = { az: .7, pol: 1.05, dist: 6, tx: 0, ty: .4, tz: 0 };
   var els = {};
+  var dirty = false, lastSavedAt = 0;
+  /* Screen -> ground mapping. Camera sits at target + dist*(sinPol*sinAz, ., sinPol*cosAz)
+     and looks at target, so screen-right on the ground is (cosAz, -sinAz) and
+     screen-forward (drag up) is (-sinAz, -cosAz). Hence:
+       dx right  -> ( dx*cosAz, -dx*sinAz)
+       dy down   -> ( dy*sinAz,  dy*cosAz)   [drag down = toward viewer]
+     The old code had the dy terms negated, so vertical dragging was inverted. */
+  function screenDelta(dx, dy, az) {
+    var sin = Math.sin(az), cos = Math.cos(az);
+    return { x: dx * cos + dy * sin, z: -dx * sin + dy * cos };
+  }
+  function setSaveStatus() {
+    if (!els.saveStatus) return;
+    if (dirty) { els.saveStatus.textContent = "יש שינויים שלא נשמרו"; els.saveStatus.className = "dirty"; }
+    else if (lastSavedAt) { els.saveStatus.textContent = "נשמר ✓ " + new Date(lastSavedAt).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", second: "2-digit" }); els.saveStatus.className = "saved"; }
+    else { els.saveStatus.textContent = "טרם נשמר"; els.saveStatus.className = ""; }
+  }
+  function markDirty() { dirty = true; setSaveStatus(); }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
   function btn(text, fn) { var b = el("button", "", text); b.type = "button"; b.addEventListener("click", fn); return b; }
 
@@ -101,7 +119,7 @@
     refreshMenu();
   }
   function addPart(kind, data, silent) {
-    if (!silent) pushUndo();
+    if (!silent) { pushUndo(); markDirty(); }
     counter++;
     var obj = buildShape(kind);
     var part = { kind: kind, name: (data && data.name) || (LABELS[kind] + " " + counter), obj: obj };
@@ -162,14 +180,15 @@
       var dx = e.clientX - last.x, dy = e.clientY - last.y; last = { x: e.clientX, y: e.clientY };
       moved += Math.abs(dx) + Math.abs(dy);
       if (dragPart && moved > 6) { /* move only: rotation/scale locked */
-        var s = cam.dist * .0016, sin = Math.sin(cam.az), cos = Math.cos(cam.az);
-        dragPart.obj.position.x += (dx * cos - dy * sin) * s;
-        dragPart.obj.position.z += (-dx * sin - dy * cos) * s;
+        if (!dragPart._dragRecorded) { dragPart._dragRecorded = true; pushUndo(); markDirty(); }
+        var s = cam.dist * .0016, d = screenDelta(dx, dy, cam.az);
+        dragPart.obj.position.x += d.x * s;
+        dragPart.obj.position.z += d.z * s;
         dragPart.obj.position.x = Math.max(-9.5, Math.min(9.5, dragPart.obj.position.x));
         dragPart.obj.position.z = Math.max(-9.5, Math.min(9.5, dragPart.obj.position.z));
       } else if (!dragPart) { cam.az -= dx * .008; cam.pol = Math.max(.15, Math.min(1.45, cam.pol - dy * .008)); }
     });
-    function up(e) { if (dragPart && moved > 6) { /* record after drag */ }
+    function up(e) { if (dragPart) dragPart._dragRecorded = false;
       pointers.delete(e.pointerId); dragPart = null; last = null; }
     els.view.addEventListener("pointerup", up); els.view.addEventListener("pointercancel", up);
   }
@@ -188,31 +207,33 @@
         g.shapes.forEach(function (k) { grid.appendChild(btn(LABELS[k], function () { addPart(k); })); });
         box.appendChild(grid); els.action.appendChild(box); });
     } else if (openTab === "move") {
-      var row = el("div", "act-row");
-      [["◀",-.1,0],["▶",.1,0],["▲",0,-.1],["▼",0,.1],["למעלה ↑",0,0,1],["למטה ↓",0,0,-1]].forEach(function (a) {
-        row.appendChild(btn(a[0], function () { if (!selected) return; pushUndo();
-          selected.obj.position.x += a[1]; selected.obj.position.z += a[2];
+      var row = el("div", "act-row"); row.dir = "ltr";
+      [["◀",-1,0],["▶",1,0],["▲",0,-1],["▼",0,1],["למעלה ↑",0,0,1],["למטה ↓",0,0,-1]].forEach(function (a) {
+        row.appendChild(btn(a[0], function () { if (!selected) return; pushUndo(); markDirty();
+          var d = screenDelta(a[1], a[2], cam.az);
+          selected.obj.position.x = Math.max(-9.5, Math.min(9.5, selected.obj.position.x + d.x * .1));
+          selected.obj.position.z = Math.max(-9.5, Math.min(9.5, selected.obj.position.z + d.z * .1));
           if (a[3]) selected.obj.position.y = Math.max(0, selected.obj.position.y + a[3] * .1); })); });
       els.action.appendChild(row);
     } else if (openTab === "rotate") {
       var r = el("div", "act-row");
       [-45,-15,-1,1,15,45,90].forEach(function (deg) { r.appendChild(btn((deg > 0 ? "+" : "") + deg + "°", function () {
-        if (!selected) return; pushUndo(); selected.obj.rotation.y += deg * Math.PI / 180; })); });
+        if (!selected) return; pushUndo(); markDirty(); selected.obj.rotation.y += deg * Math.PI / 180; })); });
       els.action.appendChild(r);
     } else if (openTab === "size") {
       var s = el("div", "act-row");
       [["− גדול",.8],["−",.92],["+",1.08],["+ גדול",1.25]].forEach(function (a) {
-        s.appendChild(btn(a[0], function () { if (!selected) return; pushUndo();
+        s.appendChild(btn(a[0], function () { if (!selected) return; pushUndo(); markDirty();
           var v = Math.max(.15, Math.min(4, selected.obj.scale.x * a[1])); selected.obj.scale.setScalar(v); })); });
       els.action.appendChild(s);
     } else if (openTab === "options") {
       var o = el("div", "act-row");
       o.appendChild(btn("שכפל", function () { if (!selected) return; var d = JSON.parse(snapshot())[parts.indexOf(selected)];
-        d.name = selected.name + " עותק"; d.pos = [d.pos[0] + .5, d.pos[1], d.pos[2]]; pushUndo(); addPart(selected.kind, d, true); refreshMenu(); }));
-      o.appendChild(btn("מחק", function () { if (!selected) return; pushUndo(); scene.remove(selected.obj);
+        d.name = selected.name + " עותק"; d.pos = [d.pos[0] + .5, d.pos[1], d.pos[2]]; pushUndo(); markDirty(); addPart(selected.kind, d, true); refreshMenu(); }));
+      o.appendChild(btn("מחק", function () { if (!selected) return; pushUndo(); markDirty(); scene.remove(selected.obj);
         parts = parts.filter(function (p) { return p !== selected; }); selected = null; refreshMenu(); }));
-      o.appendChild(btn("ביטול ↩", function () { if (!undoStack.length) return; redoStack.push(snapshot()); restore(undoStack.pop()); }));
-      o.appendChild(btn("חזרה ↪", function () { if (!redoStack.length) return; undoStack.push(snapshot()); restore(redoStack.pop()); }));
+      o.appendChild(btn("ביטול ↩", function () { if (!undoStack.length) return; markDirty(); redoStack.push(snapshot()); restore(undoStack.pop()); }));
+      o.appendChild(btn("חזרה ↪", function () { if (!redoStack.length) return; markDirty(); undoStack.push(snapshot()); restore(redoStack.pop()); }));
       o.appendChild(btn("שמור", saveCurrent));
       els.action.appendChild(o);
       var tools = el("div", "act-row"); tools.style.marginTop = "8px";
@@ -224,11 +245,21 @@
     }
   }
   function saveCurrent() {
-    if (!current) return;
+    if (!current) return false;
+    var when = Date.now();
     var store = loadStore(); store[current.type + "s"] = store[current.type + "s"] || {};
-    store[current.type + "s"][current.id] = { id: current.id, name: current.name, type: current.type, parts: JSON.parse(snapshot()), savedAt: Date.now() };
-    saveStore(store);
-    els.title.textContent = current.name + " · נשמר ✓";
+    store[current.type + "s"][current.id] = { id: current.id, name: current.name, type: current.type, parts: JSON.parse(snapshot()), savedAt: when };
+    var ok = saveStore(store);
+    if (ok) { /* read back and verify it really persisted */
+      var back = loadStore()[current.type + "s"];
+      ok = !!(back && back[current.id] && back[current.id].savedAt === when &&
+              back[current.id].parts.length === parts.length);
+    }
+    if (ok) { dirty = false; lastSavedAt = when; }
+    else if (els.saveStatus) { els.saveStatus.textContent = "השמירה נכשלה ✕"; els.saveStatus.className = "dirty"; }
+    if (ok) setSaveStatus();
+    els.title.textContent = current.name;
+    return ok;
   }
 
   /* ---------- screens ---------- */
@@ -236,6 +267,7 @@
     current = item || { type: type, id: type + "-" + Date.now(), name: (type === "project" ? "פרויקט " : "מודל ") + new Date().toLocaleDateString("he-IL") };
     els.home.style.display = "none"; els.env.classList.add("open");
     els.title.textContent = current.name;
+    dirty = false; lastSavedAt = (item && item.savedAt) || 0; setSaveStatus();
     initScene(); resize();
     parts.forEach(function (p) { scene.remove(p.obj); }); parts = []; selected = null; undoStack = []; redoStack = [];
     if (item && item.parts) item.parts.forEach(function (d) { addPart(d.kind, d, true); });
@@ -281,6 +313,7 @@
     var top = el("div"); top.id = "creation-top";
     top.appendChild(btn("⌂ בית", goHome));
     els.title = el("div", "", ""); els.title.id = "creation-title"; top.appendChild(els.title);
+    els.saveStatus = el("div", "", "טרם נשמר"); els.saveStatus.id = "creation-save-status"; top.appendChild(els.saveStatus);
     top.appendChild(btn("שמור", saveCurrent));
     env.appendChild(top);
     els.hint = el("div", "", "סצנה ריקה — הוסף צורה מהתפריט ובנה בעצמך"); els.hint.id = "creation-hint"; env.appendChild(els.hint);
@@ -301,5 +334,5 @@
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", build);
   else build();
-  window.SimulationCreation = { buildShape: buildShape, labels: LABELS, groups: GROUPS };
+  window.SimulationCreation = { buildShape: buildShape, labels: LABELS, groups: GROUPS, screenDelta: screenDelta };
 })();
