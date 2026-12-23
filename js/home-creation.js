@@ -101,6 +101,14 @@
     var sin = Math.sin(az), cos = Math.cos(az);
     return { x: dx * cos + dy * sin, z: -dx * sin + dy * cos };
   }
+  /* 1:1 finger tracking: world metres per screen pixel at the camera-target
+     depth, from the vertical field of view. Zoomed out = faster, zoomed in =
+     finer, and the part stays under the finger either way. */
+  var CAM_FOV = 50;
+  function dragScale(dist, viewHeightPx) {
+    return 2 * dist * Math.tan(CAM_FOV * Math.PI / 360) / Math.max(1, viewHeightPx);
+  }
+  var moveStep = .10; /* metres; chosen in the move tab: 1/5/10/25 cm */
   function setSaveStatus() {
     if (!els.saveStatus) return;
     if (dirty) { els.saveStatus.textContent = "יש שינויים שלא נשמרו"; els.saveStatus.className = "dirty"; }
@@ -110,6 +118,17 @@
   function markDirty() { dirty = true; setSaveStatus(); }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
   function btn(text, fn) { var b = el("button", "", text); b.type = "button"; b.addEventListener("click", fn); return b; }
+  /* Press = one step; keep holding = repeats. fn(first) so undo is pushed once. */
+  function holdBtn(text, fn) {
+    var b = el("button", "", text); b.type = "button";
+    var timer = 0, repeater = 0;
+    function stop() { clearTimeout(timer); clearInterval(repeater); timer = repeater = 0; }
+    b.addEventListener("pointerdown", function (e) { e.preventDefault(); fn(true);
+      timer = setTimeout(function () { repeater = setInterval(function () { fn(false); }, 90); }, 350); });
+    ["pointerup","pointerleave","pointercancel"].forEach(function (ev) { b.addEventListener(ev, stop); });
+    b.addEventListener("click", function (e) { if (e.detail === 0) fn(true); }); /* keyboard */
+    return b;
+  }
 
   function snapshot() { return JSON.stringify(parts.map(function (p) { return { kind: p.kind, name: p.name, pos: p.obj.position.toArray(), rot: [p.obj.rotation.x, p.obj.rotation.y, p.obj.rotation.z], scale: p.obj.scale.x }; })); }
   function pushUndo() { undoStack.push(snapshot()); if (undoStack.length > 50) undoStack.shift(); redoStack = []; }
@@ -144,7 +163,7 @@
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     els.view.appendChild(renderer.domElement);
     scene = new THREE.Scene(); scene.background = new THREE.Color(0x020617);
-    camera = new THREE.PerspectiveCamera(50, 1, .1, 100);
+    camera = new THREE.PerspectiveCamera(CAM_FOV, 1, .1, 100);
     scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 1.1));
     var sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(4, 7, 3); scene.add(sun);
     var grid = new THREE.GridHelper(20, 40, 0x3b82f6, 0x1e3a5f); scene.add(grid);
@@ -159,12 +178,20 @@
 
   function bindTouch() {
     var pointers = new Map(), dragPart = null, last = null, pinch = 0, moved = 0;
+    var dragHit = null, dragPos = null; /* ray/ground-plane anchor for 1:1 finger tracking */
     var ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
     function pick(x, y) { var r = els.view.getBoundingClientRect();
       ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
       var hits = ray.intersectObjects(parts.map(function (p) { return p.obj; }), true);
       return hits.length ? hits[0].object.userData.part : null; }
+    function groundHit(x, y, planeY) { var r = els.view.getBoundingClientRect();
+      ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(ndc, camera);
+      var o = ray.ray.origin, d = ray.ray.direction;
+      if (Math.abs(d.y) < 1e-6) return null;
+      var t = (planeY - o.y) / d.y; if (t < 0) return null;
+      return { x: o.x + d.x * t, z: o.z + d.z * t }; }
     els.view.addEventListener("pointerdown", function (e) {
       els.view.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       moved = 0; last = { x: e.clientX, y: e.clientY };
@@ -180,15 +207,20 @@
       var dx = e.clientX - last.x, dy = e.clientY - last.y; last = { x: e.clientX, y: e.clientY };
       moved += Math.abs(dx) + Math.abs(dy);
       if (dragPart && moved > 6) { /* move only: rotation/scale locked */
-        if (!dragPart._dragRecorded) { dragPart._dragRecorded = true; pushUndo(); markDirty(); }
-        var s = cam.dist * .0016, d = screenDelta(dx, dy, cam.az);
-        dragPart.obj.position.x += d.x * s;
-        dragPart.obj.position.z += d.z * s;
+        if (!dragPart._dragRecorded) { dragPart._dragRecorded = true; pushUndo(); markDirty();
+          dragHit = groundHit(e.clientX, e.clientY, dragPart.obj.position.y);
+          dragPos = { x: dragPart.obj.position.x, z: dragPart.obj.position.z }; }
+        var hit = groundHit(e.clientX, e.clientY, dragPart.obj.position.y);
+        if (hit && dragHit) { /* part stays exactly under the finger, any zoom */
+          dragPart.obj.position.x = dragPos.x + (hit.x - dragHit.x);
+          dragPart.obj.position.z = dragPos.z + (hit.z - dragHit.z);
+        } else { var s = dragScale(cam.dist, els.view.clientHeight || innerHeight), d = screenDelta(dx, dy, cam.az);
+          dragPart.obj.position.x += d.x * s; dragPart.obj.position.z += d.z * s; }
         dragPart.obj.position.x = Math.max(-9.5, Math.min(9.5, dragPart.obj.position.x));
         dragPart.obj.position.z = Math.max(-9.5, Math.min(9.5, dragPart.obj.position.z));
-      } else if (!dragPart) { cam.az -= dx * .008; cam.pol = Math.max(.15, Math.min(1.45, cam.pol - dy * .008)); }
+      } else if (!dragPart) { /* empty area: orbit camera */ cam.az -= dx * .01; cam.pol = Math.max(.15, Math.min(1.45, cam.pol - dy * .01)); }
     });
-    function up(e) { if (dragPart) dragPart._dragRecorded = false;
+    function up(e) { if (dragPart) dragPart._dragRecorded = false; dragHit = dragPos = null;
       pointers.delete(e.pointerId); dragPart = null; last = null; }
     els.view.addEventListener("pointerup", up); els.view.addEventListener("pointercancel", up);
   }
@@ -207,19 +239,38 @@
         g.shapes.forEach(function (k) { grid.appendChild(btn(LABELS[k], function () { addPart(k); })); });
         box.appendChild(grid); els.action.appendChild(box); });
     } else if (openTab === "move") {
-      var row = el("div", "act-row"); row.dir = "ltr";
+      var steps = el("div", "act-row step-row");
+      [[.01,"1 ס״מ"],[.05,"5 ס״מ"],[.10,"10 ס״מ"],[.25,"25 ס״מ"]].forEach(function (a) {
+        var chip = btn(a[1], function () { moveStep = a[0];
+          Array.from(steps.children).forEach(function (c) { c.classList.toggle("on", c === chip); }); });
+        if (moveStep === a[0]) chip.className = "on";
+        steps.appendChild(chip); });
+      els.action.appendChild(steps);
+      var row = el("div", "act-row"); row.dir = "ltr"; row.style.marginTop = "8px";
       [["◀",-1,0],["▶",1,0],["▲",0,-1],["▼",0,1],["למעלה ↑",0,0,1],["למטה ↓",0,0,-1]].forEach(function (a) {
-        row.appendChild(btn(a[0], function () { if (!selected) return; pushUndo(); markDirty();
+        row.appendChild(holdBtn(a[0], function (first) { if (!selected) return;
+          if (first) { pushUndo(); markDirty(); }
           var d = screenDelta(a[1], a[2], cam.az);
-          selected.obj.position.x = Math.max(-9.5, Math.min(9.5, selected.obj.position.x + d.x * .1));
-          selected.obj.position.z = Math.max(-9.5, Math.min(9.5, selected.obj.position.z + d.z * .1));
-          if (a[3]) selected.obj.position.y = Math.max(0, selected.obj.position.y + a[3] * .1); })); });
+          selected.obj.position.x = Math.max(-9.5, Math.min(9.5, selected.obj.position.x + d.x * moveStep));
+          selected.obj.position.z = Math.max(-9.5, Math.min(9.5, selected.obj.position.z + d.z * moveStep));
+          if (a[3]) selected.obj.position.y = Math.max(0, selected.obj.position.y + a[3] * moveStep); })); });
       els.action.appendChild(row);
     } else if (openTab === "rotate") {
-      var r = el("div", "act-row");
-      [-45,-15,-1,1,15,45,90].forEach(function (deg) { r.appendChild(btn((deg > 0 ? "+" : "") + deg + "°", function () {
-        if (!selected) return; pushUndo(); markDirty(); selected.obj.rotation.y += deg * Math.PI / 180; })); });
+      function angleNow() { if (!selected) return 0;
+        var deg = selected.obj.rotation.y * 180 / Math.PI;
+        return Math.round(((deg % 360) + 360) % 360) % 360; }
+      var big = el("div", "angle-big", angleNow() + "°"); els.action.appendChild(big);
+      function setAngle(deg) { if (!selected) return; pushUndo(); markDirty();
+        selected.obj.rotation.y = deg * Math.PI / 180; big.textContent = angleNow() + "°"; }
+      var r = el("div", "act-row"); r.dir = "ltr";
+      [-15,-1,1,15].forEach(function (deg) { r.appendChild(holdBtn((deg > 0 ? "+" : "") + deg + "°", function (first) {
+        if (!selected) return; if (first) { pushUndo(); markDirty(); }
+        selected.obj.rotation.y += deg * Math.PI / 180; big.textContent = angleNow() + "°"; })); });
       els.action.appendChild(r);
+      var presets = el("div", "act-row"); presets.dir = "ltr"; presets.style.marginTop = "8px";
+      [0,45,90,135,180,225,270,315].forEach(function (deg) {
+        presets.appendChild(btn(deg + "°", function () { setAngle(deg); })); });
+      els.action.appendChild(presets);
     } else if (openTab === "size") {
       var s = el("div", "act-row");
       [["− גדול",.8],["−",.92],["+",1.08],["+ גדול",1.25]].forEach(function (a) {
@@ -317,6 +368,33 @@
     top.appendChild(btn("שמור", saveCurrent));
     env.appendChild(top);
     els.hint = el("div", "", "סצנה ריקה — הוסף צורה מהתפריט ובנה בעצמך"); els.hint.id = "creation-hint"; env.appendChild(els.hint);
+    var joy = el("div"); joy.id = "creation-joystick";
+    joy.setAttribute("aria-label", "ג׳ויסטיק מצלמה");
+    var joyThumb = el("div"); joyThumb.id = "creation-joystick-thumb"; joy.appendChild(joyThumb);
+    joy.appendChild(el("div", "joy-label", "מצלמה"));
+    env.appendChild(joy); els.joystick = joy;
+    (function bindJoystick() {
+      var pid = null, vx = 0, vy = 0, frame = 0, lastT = 0;
+      function step(t) { if (pid === null) return;
+        var dt = Math.min(.05, (t - lastT) / 1000 || 0); lastT = t;
+        var speed = cam.dist * .8, d = screenDelta(vx, vy, cam.az);
+        cam.tx = Math.max(-9.5, Math.min(9.5, cam.tx + d.x * speed * dt));
+        cam.tz = Math.max(-9.5, Math.min(9.5, cam.tz + d.z * speed * dt));
+        frame = requestAnimationFrame(step); }
+      function move(e) { var r = joy.getBoundingClientRect();
+        var dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+        var len = Math.hypot(dx, dy), max = 36;
+        if (len > max) { dx *= max / len; dy *= max / len; }
+        vx = dx / max; vy = dy / max;
+        joyThumb.style.transform = "translate(" + dx + "px," + dy + "px)"; }
+      joy.addEventListener("pointerdown", function (e) { e.preventDefault(); e.stopPropagation();
+        pid = e.pointerId; joy.setPointerCapture(pid); move(e); lastT = performance.now();
+        cancelAnimationFrame(frame); frame = requestAnimationFrame(step); });
+      joy.addEventListener("pointermove", function (e) { if (e.pointerId === pid) { e.stopPropagation(); move(e); } });
+      function end(e) { if (e.pointerId !== pid) return; pid = null; vx = vy = 0;
+        cancelAnimationFrame(frame); joyThumb.style.transform = ""; }
+      joy.addEventListener("pointerup", end); joy.addEventListener("pointercancel", end);
+    })();
     var menu = el("div"); menu.id = "creation-menu";
     els.action = el("div"); els.action.id = "creation-action"; menu.appendChild(els.action);
     els.bar = el("div"); els.bar.id = "creation-bar";
@@ -327,12 +405,12 @@
     menu.appendChild(els.bar); env.appendChild(menu); els.menu = menu;
     els.reopen = btn("תפריט", function () { menu.style.display = "block"; els.reopen.style.display = "none"; });
     els.reopen.id = "creation-menu-reopen"; env.appendChild(els.reopen);
-    [menu, top].forEach(function (n) { ["pointerdown","pointermove","pointerup","touchstart","touchmove"].forEach(function (ev) {
+    [menu, top, joy].forEach(function (n) { ["pointerdown","pointermove","pointerup","touchstart","touchmove"].forEach(function (ev) {
       n.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true }); }); });
     document.body.appendChild(env); els.env = env;
     renderHome();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", build);
   else build();
-  window.SimulationCreation = { buildShape: buildShape, labels: LABELS, groups: GROUPS, screenDelta: screenDelta };
+  window.SimulationCreation = { buildShape: buildShape, labels: LABELS, groups: GROUPS, screenDelta: screenDelta, dragScale: dragScale };
 })();
