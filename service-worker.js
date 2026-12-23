@@ -1,13 +1,13 @@
 /* Offline application shell cache. Bump CACHE_VERSION when app assets change. */
 "use strict";
 
-const CACHE_VERSION = "simulation-lab-main-shell-v57-empty-library";
+const CACHE_VERSION = "simulation-lab-main-shell-v58-restore-4";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.json",
   "./styles.css?v=joystick-edge-1",
-  "./manual-controls.css?v=empty-library-57",
+  "./manual-controls.css?v=restore-4-58",
   "./creation.css?v=backup-export-56",
   "./js/viewport.js?v=landscape-layout-1",
   "./js/vendor/three.min.js?v=three-0.160.0-local",
@@ -19,7 +19,7 @@ const APP_SHELL = [
   "./js/connectors.js?v=panel-eng-protection-55",
   "./js/connection-visuals.js?v=real-flange-1",
   "./js/custom-components.js?v=builder-exit-isolation-1",
-  "./js/components.js?v=empty-library-57",
+  "./js/components.js?v=restore-4-58",
   "./js/builder.js?v=panel-eng-protection-55",
   "./js/assembly.js?v=assembly-core-1",
   "./js/main.js?v=local-storage-autosave-1",
