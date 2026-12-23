@@ -49,3 +49,6 @@
 .axis-label{flex:0 0 auto;min-width:132px;font-size:14px;color:#93c5fd;white-space:nowrap}
 .axis-angle{font-size:20px;color:#e6edf3}
 .preset-row button{min-width:52px;min-height:44px}
+#creation-banner{position:absolute;top:calc(env(safe-area-inset-top,0px) + 64px);right:12px;left:12px;z-index:7;text-align:center;background:rgba(20,26,34,.95);border:1px solid #24558a;border-radius:12px;padding:10px 12px;font-size:15px;font-weight:700;pointer-events:none}
+.bool-info{color:#cbd5e1;font-size:14px;margin:6px 2px 8px;line-height:1.5}
+.wall-slider{flex:2;min-height:52px;accent-color:#3b82f6}
