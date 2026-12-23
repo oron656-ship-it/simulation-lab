@@ -130,7 +130,42 @@
     return b;
   }
 
-  function snapshot() { return JSON.stringify(parts.map(function (p) { return { kind: p.kind, name: p.name, pos: p.obj.position.toArray(), rot: [p.obj.rotation.x, p.obj.rotation.y, p.obj.rotation.z], scale: p.obj.scale.x }; })); }
+  /* --- three-axis rotation / flipping --- */
+  function normalizeDeg(deg) { return Math.round(((deg % 360) + 360) % 360) % 360; }
+  function axisAngles(obj) { var e = new THREE.Euler().setFromQuaternion(obj.quaternion, "XYZ");
+    return { x: normalizeDeg(e.x * 180 / Math.PI), y: normalizeDeg(e.y * 180 / Math.PI), z: normalizeDeg(e.z * 180 / Math.PI) }; }
+  function applyAxisRotation(obj, axis, deg) {
+    var v = axis === "x" ? new THREE.Vector3(1,0,0) : axis === "z" ? new THREE.Vector3(0,0,1) : new THREE.Vector3(0,1,0);
+    var q = new THREE.Quaternion().setFromAxisAngle(v, deg * Math.PI / 180);
+    obj.quaternion.premultiply(q).normalize(); /* world axis: floor / tilt / roll stay meaningful */
+    groundPart(obj);
+  }
+  /* Keep the part resting on the floor (bbox bottom at y=0) and inside the
+     20x20 grid after a flip, so it never sinks or floats. */
+  function groundPart(obj) {
+    obj.updateMatrixWorld(true);
+    var box = new THREE.Box3().setFromObject(obj);
+    if (!isFinite(box.min.y)) return obj;
+    obj.position.y -= box.min.y;
+    obj.updateMatrixWorld(true); box.setFromObject(obj);
+    if (box.min.x < -10) obj.position.x += -10 - box.min.x;
+    if (box.max.x > 10) obj.position.x -= box.max.x - 10;
+    if (box.min.z < -10) obj.position.z += -10 - box.min.z;
+    if (box.max.z > 10) obj.position.z -= box.max.z - 10;
+    obj.updateMatrixWorld(true);
+    return obj;
+  }
+  function serializePart(p) { return { kind: p.kind, name: p.name, pos: p.obj.position.toArray(),
+    rot: [p.obj.rotation.x, p.obj.rotation.y, p.obj.rotation.z],
+    quat: p.obj.quaternion.toArray(), scale: p.obj.scale.x }; }
+  function applyPartData(obj, data) {
+    obj.position.fromArray(data.pos || [0,0,0]);
+    if (data.quat && data.quat.length === 4) obj.quaternion.fromArray(data.quat).normalize();
+    else if (data.rot) obj.rotation.set(data.rot[0] || 0, data.rot[1] || 0, data.rot[2] || 0);
+    obj.scale.setScalar(data.scale || 1);
+    return obj;
+  }
+  function snapshot() { return JSON.stringify(parts.map(serializePart)); }
   function pushUndo() { undoStack.push(snapshot()); if (undoStack.length > 50) undoStack.shift(); redoStack = []; }
   function restore(json) {
     parts.forEach(function (p) { scene.remove(p.obj); }); parts = []; selected = null;
@@ -142,7 +177,7 @@
     counter++;
     var obj = buildShape(kind);
     var part = { kind: kind, name: (data && data.name) || (LABELS[kind] + " " + counter), obj: obj };
-    if (data) { obj.position.fromArray(data.pos); obj.rotation.set(data.rot[0], data.rot[1], data.rot[2]); obj.scale.setScalar(data.scale || 1); }
+    if (data) applyPartData(obj, data);
     else obj.position.set((parts.length % 5 - 2) * .35, 0, Math.floor(parts.length / 5) * .35);
     obj.traverse(function (o) { o.userData.part = part; });
     scene.add(obj); parts.push(part); select(part);
@@ -256,26 +291,46 @@
           if (a[3]) selected.obj.position.y = Math.max(0, selected.obj.position.y + a[3] * moveStep); })); });
       els.action.appendChild(row);
     } else if (openTab === "rotate") {
-      function angleNow() { if (!selected) return 0;
-        var deg = selected.obj.rotation.y * 180 / Math.PI;
-        return Math.round(((deg % 360) + 360) % 360) % 360; }
-      var big = el("div", "angle-big", angleNow() + "°"); els.action.appendChild(big);
-      function setAngle(deg) { if (!selected) return; pushUndo(); markDirty();
-        selected.obj.rotation.y = deg * Math.PI / 180; big.textContent = angleNow() + "°"; }
-      var r = el("div", "act-row"); r.dir = "ltr";
-      [-15,-1,1,15].forEach(function (deg) { r.appendChild(holdBtn((deg > 0 ? "+" : "") + deg + "°", function (first) {
-        if (!selected) return; if (first) { pushUndo(); markDirty(); }
-        selected.obj.rotation.y += deg * Math.PI / 180; big.textContent = angleNow() + "°"; })); });
-      els.action.appendChild(r);
-      var presets = el("div", "act-row"); presets.dir = "ltr"; presets.style.marginTop = "8px";
+      var angleEls = {};
+      function refreshAngles() { if (!selected) return; var a = axisAngles(selected.obj);
+        ["x","y","z"].forEach(function (k) { if (angleEls[k]) angleEls[k].textContent = a[k] + "°"; }); }
+      function rotateBy(axis, deg, first) { if (!selected) return;
+        if (first) { pushUndo(); markDirty(); }
+        applyAxisRotation(selected.obj, axis, deg); refreshAngles(); }
+      /* quick flips */
+      var quick = el("div", "act-row flip-row");
+      [["הפוך על הצד ⟳", function () { rotateBy("z", 90, true); }],
+       ["הפוך על הראש ⤵", function () { rotateBy("x", 180, true); }],
+       ["העמד ישר ↑", function () { if (!selected) return; pushUndo(); markDirty();
+          selected.obj.quaternion.identity(); groundPart(selected.obj); refreshAngles(); }]]
+      .forEach(function (a) { quick.appendChild(btn(a[0], a[1])); });
+      els.action.appendChild(quick);
+      /* three axes, one compact scrollable row each */
+      [["y", "↻ על הרצפה"], ["x", "⤵ הטיה קדימה/אחורה"], ["z", "⟳ גלגול לצד"]].forEach(function (ax) {
+        var row = el("div", "axis-row"); row.dir = "ltr";
+        var lab = el("div", "axis-label"); lab.dir = "rtl";
+        lab.appendChild(el("span", "", ax[1] + " "));
+        angleEls[ax[0]] = el("b", "axis-angle", "0°"); lab.appendChild(angleEls[ax[0]]);
+        row.appendChild(lab);
+        [-90,-15,-1,1,15,90].forEach(function (deg) {
+          var label = (deg > 0 ? "+" : "") + deg + "°";
+          if (Math.abs(deg) === 90) row.appendChild(btn(label, function () { rotateBy(ax[0], deg, true); }));
+          else row.appendChild(holdBtn(label, function (first) { rotateBy(ax[0], deg, first); })); });
+        els.action.appendChild(row);
+      });
+      /* floor-angle presets, as before */
+      var presets = el("div", "axis-row preset-row"); presets.dir = "ltr";
+      var plab = el("div", "axis-label", "זווית רצפה:"); plab.dir = "rtl"; presets.appendChild(plab);
       [0,45,90,135,180,225,270,315].forEach(function (deg) {
-        presets.appendChild(btn(deg + "°", function () { setAngle(deg); })); });
+        presets.appendChild(btn(deg + "°", function () { if (!selected) return;
+          var cur = axisAngles(selected.obj).y; rotateBy("y", deg - cur, true); })); });
       els.action.appendChild(presets);
+      refreshAngles();
     } else if (openTab === "size") {
       var s = el("div", "act-row");
       [["− גדול",.8],["−",.92],["+",1.08],["+ גדול",1.25]].forEach(function (a) {
         s.appendChild(btn(a[0], function () { if (!selected) return; pushUndo(); markDirty();
-          var v = Math.max(.15, Math.min(4, selected.obj.scale.x * a[1])); selected.obj.scale.setScalar(v); })); });
+          var v = Math.max(.15, Math.min(4, selected.obj.scale.x * a[1])); selected.obj.scale.setScalar(v); groundPart(selected.obj); })); });
       els.action.appendChild(s);
     } else if (openTab === "options") {
       var o = el("div", "act-row");
@@ -412,5 +467,7 @@
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", build);
   else build();
-  window.SimulationCreation = { buildShape: buildShape, labels: LABELS, groups: GROUPS, screenDelta: screenDelta, dragScale: dragScale };
+  window.SimulationCreation = { buildShape: buildShape, labels: LABELS, groups: GROUPS, screenDelta: screenDelta, dragScale: dragScale,
+    normalizeDeg: normalizeDeg, axisAngles: axisAngles, applyAxisRotation: applyAxisRotation, groundPart: groundPart,
+    serializePart: serializePart, applyPartData: applyPartData };
 })();

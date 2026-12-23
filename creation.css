@@ -40,3 +40,12 @@
 #creation-joystick{position:absolute;left:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 78px);z-index:5;width:112px;height:112px;border-radius:50%;background:rgba(20,26,34,.72);border:1px solid #2a3440;touch-action:none;-webkit-user-select:none;user-select:none}
 #creation-joystick-thumb{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;background:rgba(36,85,138,.95);border:1px solid #3b82f6;pointer-events:none}
 #creation-joystick .joy-label{position:absolute;left:0;right:0;bottom:6px;text-align:center;font-size:12px;color:#94a3b8;pointer-events:none}
+
+.flip-row{margin-bottom:8px}.flip-row button{min-height:52px;font-weight:700}
+.axis-row{display:flex;align-items:center;gap:6px;overflow-x:auto;overflow-y:hidden;padding:3px 0;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.axis-row::-webkit-scrollbar{display:none}
+.axis-row button{flex:0 0 auto;min-width:56px;min-height:48px;border:0;border-radius:12px;background:#1e2833;color:#e6edf3;font-size:15px;padding:6px 8px}
+.axis-row button:active{background:#24558a}
+.axis-label{flex:0 0 auto;min-width:132px;font-size:14px;color:#93c5fd;white-space:nowrap}
+.axis-angle{font-size:20px;color:#e6edf3}
+.preset-row button{min-width:52px;min-height:44px}
