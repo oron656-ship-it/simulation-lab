@@ -991,6 +991,11 @@
 
 /* v44 full-plant fittings: grouped, compact component library.
    No animation (Reduce Motion safe); panel scrolls, cards >=44px. */
+#workspace #component-library .component-library-empty {
+  margin: 14px 2px 4px; padding: 16px 12px; text-align: center;
+  font-size: 15px; font-weight: 700; line-height: 1.5; color: #cfe3f5;
+  border: 1px dashed #40536a; border-radius: 12px; background: rgba(23,35,50,.65);
+}
 #workspace #component-library .component-library-group {
   margin: 12px 2px 6px;
   font-size: 13px;
@@ -1298,3 +1303,10 @@
 
 /* Builder opens from inside the sheet, so it stays above it. */
 #workspace #component-builder { z-index: 80 !important; }
+
+/* v57 empty-library state inside the compact bottom sheet. */
+#workspace #component-library .component-library-empty {
+  margin: 14px 2px 4px; padding: 16px 12px; text-align: center;
+  font-size: 15px; font-weight: 700; line-height: 1.5; color: #cfe3f5;
+  border: 1px dashed #40536a; border-radius: 12px; background: rgba(23,35,50,.65);
+}
