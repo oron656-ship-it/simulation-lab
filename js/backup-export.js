@@ -34,6 +34,7 @@
         typeof value === "boolean") {
       return value === undefined ? { "$type": "undefined" } : value;
     }
+    if (typeof value === "bigint") return { "$type": "BigInt", value: String(value) };
     if (Object.prototype.toString.call(value) === "[object Date]") {
       return { "$type": "Date", value: value.toISOString() };
     }
@@ -56,6 +57,21 @@
         base64: bytesToBase64(new Uint8Array(buffer))
       };
     }
+    if (value instanceof Map) {
+      var mapEntries = [];
+      for (var pair of value.entries()) {
+        mapEntries.push([await encodeValue(pair[0]), await encodeValue(pair[1])]);
+      }
+      return { "$type": "Map", entries: mapEntries };
+    }
+    if (value instanceof Set) {
+      var setValues = [];
+      for (var item of value.values()) setValues.push(await encodeValue(item));
+      return { "$type": "Set", values: setValues };
+    }
+    if (value instanceof RegExp) {
+      return { "$type": "RegExp", source: value.source, flags: value.flags };
+    }
     if (Array.isArray(value)) {
       var outArray = [];
       for (var i = 0; i < value.length; i++) outArray.push(await encodeValue(value[i]));
@@ -65,7 +81,14 @@
       var out = {};
       var keys = Object.keys(value);
       for (var j = 0; j < keys.length; j++) {
-        out[keys[j]] = await encodeValue(value[keys[j]]);
+        Object.defineProperty(out, keys[j], {
+          value: await encodeValue(value[keys[j]]),
+          enumerable: true, configurable: true, writable: true
+        });
+      }
+      /* Escape user objects that could be mistaken for our type markers. */
+      if (Object.prototype.hasOwnProperty.call(value, "$type")) {
+        return { "$type": "Object", value: out };
       }
       return out;
     }
