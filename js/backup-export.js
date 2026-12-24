@@ -32,73 +32,103 @@
     return root.btoa(binary);
   }
 
-  async function encodeValue(value) {
+  async function encodeValue(value, ancestors, depth) {
     if (value === null || value === undefined ||
         typeof value === "string" || typeof value === "number" ||
         typeof value === "boolean") {
       return value === undefined ? { "$type": "undefined" } : value;
     }
     if (typeof value === "bigint") return { "$type": "BigInt", value: String(value) };
-    if (Object.prototype.toString.call(value) === "[object Date]") {
-      return { "$type": "Date", value: value.toISOString() };
+    if (typeof value !== "object") return { "$type": "String", value: String(value) };
+
+    ancestors = ancestors || [];
+    depth = depth || 0;
+    if (depth > 100) throw new Error("מבנה הנתונים מקונן עמוק מדי לייצוא בטוח.");
+    if (ancestors.indexOf(value) !== -1) {
+      throw new Error("נמצאה הפניה מעגלית בנתוני הגיבוי; הייצוא נעצר כדי למנוע קובץ פגום.");
     }
-    if (Object.prototype.toString.call(value) === "[object ArrayBuffer]") {
-      return { "$type": "ArrayBuffer", base64: bytesToBase64(new Uint8Array(value)) };
-    }
-    if (typeof ArrayBuffer !== "undefined" && ArrayBuffer.isView(value)) {
-      var viewBytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
-      return {
-        "$type": "TypedArray",
-        constructor: value.constructor && value.constructor.name,
-        base64: bytesToBase64(viewBytes)
-      };
-    }
-    if (typeof Blob !== "undefined" && value instanceof Blob) {
-      var buffer = await value.arrayBuffer();
-      return {
-        "$type": "Blob",
-        mimeType: value.type || "",
-        base64: bytesToBase64(new Uint8Array(buffer))
-      };
-    }
-    if (value instanceof Map) {
-      var mapEntries = [];
-      for (var pair of value.entries()) {
-        mapEntries.push([await encodeValue(pair[0]), await encodeValue(pair[1])]);
+    ancestors.push(value);
+    try {
+      if (Object.prototype.toString.call(value) === "[object Date]") {
+        return { "$type": "Date", value: value.toISOString() };
       }
-      return { "$type": "Map", entries: mapEntries };
-    }
-    if (value instanceof Set) {
-      var setValues = [];
-      for (var item of value.values()) setValues.push(await encodeValue(item));
-      return { "$type": "Set", values: setValues };
-    }
-    if (value instanceof RegExp) {
-      return { "$type": "RegExp", source: value.source, flags: value.flags };
-    }
-    if (Array.isArray(value)) {
-      var outArray = [];
-      for (var i = 0; i < value.length; i++) outArray.push(await encodeValue(value[i]));
-      return outArray;
-    }
-    if (isPlainObject(value)) {
-      var out = {};
-      var keys = Object.keys(value);
-      for (var j = 0; j < keys.length; j++) {
-        Object.defineProperty(out, keys[j], {
-          value: await encodeValue(value[keys[j]]),
-          enumerable: true, configurable: true, writable: true
-        });
+      if (Object.prototype.toString.call(value) === "[object ArrayBuffer]") {
+        return { "$type": "ArrayBuffer", base64: bytesToBase64(new Uint8Array(value)) };
       }
-      /* Escape user objects that could be mistaken for our type markers. */
-      if (Object.prototype.hasOwnProperty.call(value, "$type")) {
-        return { "$type": "Object", value: out };
+      if (typeof ArrayBuffer !== "undefined" && value instanceof DataView) {
+        return {
+          "$type": "DataView",
+          base64: bytesToBase64(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))
+        };
       }
-      return out;
+      if (typeof ArrayBuffer !== "undefined" && ArrayBuffer.isView(value)) {
+        var viewBytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+        return {
+          "$type": "TypedArray",
+          constructor: value.constructor && value.constructor.name,
+          base64: bytesToBase64(viewBytes)
+        };
+      }
+      if (typeof File !== "undefined" && value instanceof File) {
+        var fileBuffer = await value.arrayBuffer();
+        return {
+          "$type": "File", name: value.name, lastModified: value.lastModified,
+          mimeType: value.type || "", base64: bytesToBase64(new Uint8Array(fileBuffer))
+        };
+      }
+      if (typeof Blob !== "undefined" && value instanceof Blob) {
+        var buffer = await value.arrayBuffer();
+        return {
+          "$type": "Blob",
+          mimeType: value.type || "",
+          base64: bytesToBase64(new Uint8Array(buffer))
+        };
+      }
+      if (value instanceof Map) {
+        var mapEntries = [];
+        for (var pair of value.entries()) {
+          mapEntries.push([
+            await encodeValue(pair[0], ancestors, depth + 1),
+            await encodeValue(pair[1], ancestors, depth + 1)
+          ]);
+        }
+        return { "$type": "Map", entries: mapEntries };
+      }
+      if (value instanceof Set) {
+        var setValues = [];
+        for (var item of value.values()) {
+          setValues.push(await encodeValue(item, ancestors, depth + 1));
+        }
+        return { "$type": "Set", values: setValues };
+      }
+      if (value instanceof RegExp) {
+        return { "$type": "RegExp", source: value.source, flags: value.flags };
+      }
+      if (Array.isArray(value)) {
+        var outArray = [];
+        for (var i = 0; i < value.length; i++) {
+          outArray.push(await encodeValue(value[i], ancestors, depth + 1));
+        }
+        return outArray;
+      }
+      if (isPlainObject(value)) {
+        var out = {};
+        var keys = Object.keys(value);
+        for (var j = 0; j < keys.length; j++) {
+          Object.defineProperty(out, keys[j], {
+            value: await encodeValue(value[keys[j]], ancestors, depth + 1),
+            enumerable: true, configurable: true, writable: true
+          });
+        }
+        if (Object.prototype.hasOwnProperty.call(value, "$type")) {
+          return { "$type": "Object", value: out };
+        }
+        return out;
+      }
+      return { "$type": "String", value: String(value) };
+    } finally {
+      ancestors.pop();
     }
-    /* Last resort for other structured-cloneable values: keep a readable
-       representation rather than failing the whole backup. */
-    return { "$type": "String", value: String(value) };
   }
 
   function parseMaybeJson(raw) {
