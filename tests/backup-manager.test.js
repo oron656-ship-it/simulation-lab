@@ -419,6 +419,18 @@ async function test(name, fn) {
     await assert.rejects(() => BM.parseSimlab(JSON.stringify(tampered)), /checksum/);
   });
 
+  await test("device export excludes internal backup chains from user versions", async () => {
+    const b = makeBackend("A");
+    const payload = await b.readPayload();
+    payload.indexedDB.stores.versions.push({
+      key: "internal-backup-record",
+      value: { versionId: "internal-backup-record", projectId: NS, data: { kind: "full" } }
+    });
+    const exported = await BackupExport.buildBackupPayload(payload);
+    assert.strictEqual(exported.indexedDB.stores.versions.length, 1);
+    assert.strictEqual(exported.counts.indexedDBByStore.versions, 1);
+  });
+
   await test("both direct JSON exports and .simlab archives are accepted for import", async () => {
     const b = makeBackend("A");
     const payload = await b.readPayload();
