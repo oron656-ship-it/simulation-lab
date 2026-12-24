@@ -9,6 +9,10 @@
   var APP_VERSION = "v56";
   var DB_NAME = "simulation-lab-test-local";
   var EXPECTED_STORES = ["projects", "versions", "customComponents"];
+  var EXPORTABLE_LOCAL_KEYS = Object.freeze({
+    "simulation-lab-creation-v1": true,
+    "simulation-lab-touch-options": true
+  });
 
   function isPlainObject(value) {
     return !!value && typeof value === "object" &&
@@ -243,7 +247,9 @@
     try {
       for (var i = 0; i < root.localStorage.length; i++) {
         var key = root.localStorage.key(i);
-        if (key !== null) entries.push({ key: key, value: root.localStorage.getItem(key) });
+        if (key !== null && Object.prototype.hasOwnProperty.call(EXPORTABLE_LOCAL_KEYS, key)) {
+          entries.push({ key: key, value: root.localStorage.getItem(key) });
+        }
       }
     } catch (error) {
       throw new Error("קריאת localStorage נכשלה; הגיבוי נעצר כדי לא לייצא נתונים חלקיים: " + error.message);
