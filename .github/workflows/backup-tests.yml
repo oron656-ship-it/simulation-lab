@@ -4,9 +4,10 @@ on:
   push:
     branches:
       - backup-v62-hardening
+      - backup-v62-review
   pull_request:
     branches:
-      - backup-v62-hardening
+      - backup-v62-review
 
 permissions:
   contents: read
