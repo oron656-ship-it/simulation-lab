@@ -85,18 +85,35 @@
       throw new Error("גרסת פורמט גיבוי לא נתמכת: " + payload.formatVersion + ". לא שונה דבר.");
     }
     var total = 0;
+    var seenStores = Object.create(null);
     Object.keys(payload.indexedDB.stores).forEach(function (store) {
+      if (!KNOWN_STORES[store]) {
+        throw new Error("קובץ הגיבוי מכיל מאגר לא מוכר: " + store + ". לא שונה דבר.");
+      }
+      if (seenStores[store]) throw new Error("מאגר כפול בקובץ הגיבוי: " + store + ".");
+      seenStores[store] = true;
       var arr = payload.indexedDB.stores[store];
       if (!Array.isArray(arr)) throw new Error("מבנה הגיבוי אינו תקין (store " + store + ").");
       total += arr.length;
+      var seenKeys = Object.create(null);
       arr.forEach(function (e) {
         if (!e || typeof e !== "object" || !("key" in e) || !("value" in e)) {
           throw new Error("רשומת גיבוי פגומה ב־" + store + ". לא שונה דבר.");
         }
+        var key = canonical(e.key);
+        if (Object.prototype.hasOwnProperty.call(seenKeys, key)) {
+          throw new Error("מפתח כפול בקובץ הגיבוי ב־" + store + ". לא שונה דבר.");
+        }
+        seenKeys[key] = true;
       });
     });
+    var seenLocalKeys = Object.create(null);
     payload.localStorage.forEach(function (e) {
       if (!e || typeof e.key !== "string") throw new Error("רשומת localStorage פגומה בגיבוי.");
+      if (Object.prototype.hasOwnProperty.call(seenLocalKeys, e.key)) {
+        throw new Error("מפתח localStorage כפול בקובץ הגיבוי. לא שונה דבר.");
+      }
+      seenLocalKeys[e.key] = true;
     });
     if (total + payload.localStorage.length > MAX_ENTRIES) {
       throw new Error("בגיבוי יותר מדי רשומות לעיבוד בטוח. לא שונה דבר.");
@@ -118,8 +135,21 @@
         for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         if (value.$type === "ArrayBuffer") return bytes.buffer;
         if (value.$type === "Blob") return new Blob([bytes], { type: value.mimeType || "" });
-        var Ctor = root[value.constructor] || Uint8Array;
-        return new Ctor(bytes.buffer);
+        var typedArrayConstructors = {
+          Int8Array: Int8Array, Uint8Array: Uint8Array, Uint8ClampedArray: Uint8ClampedArray,
+          Int16Array: Int16Array, Uint16Array: Uint16Array, Int32Array: Int32Array,
+          Uint32Array: Uint32Array, Float32Array: Float32Array, Float64Array: Float64Array,
+          BigInt64Array: typeof BigInt64Array === "undefined" ? null : BigInt64Array,
+          BigUint64Array: typeof BigUint64Array === "undefined" ? null : BigUint64Array
+        };
+        var Ctor = typedArrayConstructors[value.constructor];
+        if (value.$type === "TypedArray" && typeof Ctor !== "function") {
+          throw new Error("סוג TypedArray אינו נתמך בקובץ הגיבוי.");
+        }
+        if (value.$type === "TypedArray" && bytes.byteLength % Ctor.BYTES_PER_ELEMENT !== 0) {
+          throw new Error("נתוני TypedArray פגומים בקובץ הגיבוי.");
+        }
+        return value.$type === "TypedArray" ? new Ctor(bytes.buffer) : bytes.buffer;
       }
       var out = {};
       Object.keys(value).forEach(function (k) { out[k] = decodeValue(value[k]); });
@@ -629,7 +659,8 @@
         });
       }
       /* --- Mapping tables (source ids untouched in the backup) --- */
-      var projectMap = {}, customMap = {}, versionMap = {}, creationMap = {};
+      var projectMap = Object.create(null), customMap = Object.create(null),
+        versionMap = Object.create(null), creationMap = Object.create(null);
       var rawProjects = (stores.projects || []).map(function (e) { return decodeValue(clone(e.value)); });
       var rawCustoms = (stores.customComponents || []).map(function (e) { return decodeValue(clone(e.value)); });
       var rawVersions = (stores.versions || []).map(function (e) { return decodeValue(clone(e.value)); })
@@ -665,14 +696,18 @@
       }
       /* Component ids: consistent per source project across the project
          and all its versions. */
-      var compMaps = {};
+      var compMaps = Object.create(null);
       function compMapFor(oldProjectId) {
-        if (!compMaps[oldProjectId]) compMaps[oldProjectId] = {};
+        if (!Object.prototype.hasOwnProperty.call(compMaps, oldProjectId)) {
+          compMaps[oldProjectId] = Object.create(null);
+        }
         return compMaps[oldProjectId];
       }
       function mapComponent(oldProjectId, oldCompId) {
         var m = compMapFor(oldProjectId);
-        if (!m[oldCompId]) m[oldCompId] = newId("restored-component");
+        if (!Object.prototype.hasOwnProperty.call(m, oldCompId)) {
+          m[oldCompId] = newId("restored-component");
+        }
         return m[oldCompId];
       }
       function prepareProjectData(data, oldProjectId, label) {
@@ -858,16 +893,28 @@
           }
         }
       } catch (e) {
+        var rollbackErrors = [];
         for (var store of Object.keys(written)) {
-          if (written[store].length) await backend.deleteRecords(store, written[store]).catch(function () {});
+          if (!written[store].length) continue;
+          try {
+            await backend.deleteRecords(store, written[store]);
+          } catch (deleteError) {
+            rollbackErrors.push("מחיקת רשומות מ-" + store + " נכשלה: " + deleteError.message);
+          }
         }
         for (var lp2 of localPlan) {
           try {
             if (lp2.previous === null) await backend.removeLocal(lp2.key);
             else await backend.setLocal(lp2.key, lp2.previous);
-          } catch (err) {}
+          } catch (restoreError) {
+            rollbackErrors.push("החזרת localStorage (" + lp2.key + ") נכשלה: " + restoreError.message);
+          }
         }
-        throw new Error("השחזור נכשל ובוטל במלואו (rollback), הנתונים הקיימים לא שונו: " + e.message);
+        if (rollbackErrors.length) {
+          throw new Error("השחזור נכשל וגם הביטול לא הושלם. נדרשת בדיקה ידנית; אין להניח שהנתונים הוחזרו למצבם הקודם. כשל מקורי: " +
+            e.message + ". כשלים בביטול: " + rollbackErrors.join("; "));
+        }
+        throw new Error("השחזור נכשל; פעולות הביטול הושלמו. נתוני המקור נשמרו. סיבת הכשל: " + e.message);
       }
       var main = projects[0] || null;
       return {
@@ -947,9 +994,26 @@
         return await new Promise(function (resolve, reject) {
           var t = db.transaction(stores, mode);
           var out;
-          Promise.resolve(fn(t)).then(function (v) { out = v; }, reject);
-          t.oncomplete = function () { resolve(out); };
-          t.onabort = t.onerror = function () { reject(t.error || new Error("IndexedDB נכשל.")); };
+          var settled = false;
+          function fail(error) {
+            if (settled) return;
+            settled = true;
+            try { if (t.readyState !== "done") t.abort(); } catch (abortError) {}
+            reject(error || new Error("IndexedDB נכשל."));
+          }
+          Promise.resolve().then(function () { return fn(t); }).then(function (v) {
+            out = v;
+          }, fail);
+          t.oncomplete = function () {
+            if (settled) return;
+            settled = true;
+            resolve(out);
+          };
+          t.onabort = t.onerror = function () {
+            if (settled) return;
+            settled = true;
+            reject(t.error || new Error("IndexedDB נכשל או בוטל."));
+          };
         });
       } finally { db.close(); }
     }
