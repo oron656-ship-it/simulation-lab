@@ -204,9 +204,9 @@
     var hashes = {}, sizes = {}, keys = Object.keys(entries), batchBytes = 0;
     for (var i = 0; i < keys.length; i++) {
       var text = canonical(entries[keys[i]]);
-      sizes[keys[i]] = text.length;
+      sizes[keys[i]] = byteLength(text);
       hashes[keys[i]] = await sha256(text);
-      batchBytes += text.length;
+      batchBytes += byteLength(text);
       if (batchBytes > 1024 * 1024) { batchBytes = 0; await tick(); }
     }
     return { hashes: hashes, sizes: sizes };
@@ -412,11 +412,11 @@
     }
     function recordBytes(rec) {
       if (rec.data && typeof rec.data.bytes === "number") return rec.data.bytes;
-      return canonical(rec.data || {}).length;
+      return byteLength(canonical(rec.data || {}));
     }
     async function externalBytes() {
       var rec = await backend.getBackup("external-ready").catch(function () { return null; });
-      return rec && rec.data && rec.data.text ? rec.data.text.length : 0;
+      return rec && rec.data && rec.data.text ? byteLength(rec.data.text) : 0;
     }
     /* Flexible budget from the real quota; never below the old 50MiB floor
        when quota is unknown, never a hard wall that deadlocks rotation. */
@@ -428,7 +428,7 @@
       return MIN_BUDGET_BYTES;
     }
     async function reconstruct(backupId) {
-      var chain = [], seen = {}, cur = await backend.getBackup(backupId);
+      var chain = [], seen = Object.create(null), cur = await backend.getBackup(backupId);
       while (cur) {
         if (seen[cur.versionId]) throw new Error("שרשרת גיבוי פגומה: מעגל.");
         seen[cur.versionId] = true; chain.unshift(cur);
@@ -436,7 +436,7 @@
         cur = cur.data.baseId ? await backend.getBackup(cur.data.baseId) : null;
         if (!cur) throw new Error("שרשרת גיבוי פגומה: חסר גיבוי בסיס.");
       }
-      var entries = {};
+      var entries = Object.create(null);
       for (var rec of chain) {
         var d = rec.data;
         var expect = await sha256(canonical({ kind: d.kind, baseId: d.baseId || null,
@@ -459,10 +459,18 @@
        the backup simply represents one point in time or fails clearly. */
     async function readConsistentPayload() {
       for (var attempt = 0; attempt < 5; attempt++) {
-        var before = backend.fingerprint ? await backend.fingerprint() : null;
-        var payload = await backend.readPayload();
-        var after = backend.fingerprint ? await backend.fingerprint() : null;
-        if (!before || before === after) return payload;
+        if (backend.snapshot) {
+          /* Each snapshot includes its own payload and fingerprint. Two
+             snapshots detect concurrent edits without a third full read. */
+          var first = await backend.snapshot();
+          var second = await backend.snapshot();
+          if (first.fingerprint === second.fingerprint) return first.payload;
+        } else {
+          var before = backend.fingerprint ? await backend.fingerprint() : null;
+          var payload = await backend.readPayload();
+          var after = backend.fingerprint ? await backend.fingerprint() : null;
+          if (!before || before === after) return payload;
+        }
         await tick();
       }
       throw new Error("הנתונים השתנו בזמן יצירת הגיבוי. הגיבוי ינוסה שוב אוטומטית; העריכה לא נפגעה.");
@@ -492,7 +500,7 @@
           return { skipped: true, reason: "no-change", backupId: last.versionId };
         }
         var chainLen = 0, cur = last;
-        var byId = {}; valid.forEach(function (r) { byId[r.versionId] = r; });
+        var byId = Object.create(null); valid.forEach(function (r) { byId[r.versionId] = r; });
         while (cur && cur.data.kind !== "full") { chainLen++; cur = byId[cur.data.baseId]; }
         var kind = (!last || chainLen >= maxChain - 1) ? "full" : "delta";
         var diff = kind === "full"
@@ -1075,13 +1083,16 @@
         var file = await root.SimulationBackup.createBackupFile();
         return file.payload;
       },
-      /* Content fingerprint (full values, not lengths): any edit during
-         the snapshot read, even same-length, changes the fingerprint. */
-      fingerprint: async function () {
+      /* Read and fingerprint one snapshot together. */
+      snapshot: async function () {
         var file = await root.SimulationBackup.createBackupFile();
         var entries = payloadEntries(file.payload);
         var hashed = await hashEntries(entries);
-        return sha256(canonical(hashed.hashes));
+        return { payload: file.payload, fingerprint: await sha256(canonical(hashed.hashes)) };
+      },
+      fingerprint: async function () {
+        var snapshot = await this.snapshot();
+        return snapshot.fingerprint;
       },
       listBackups: function () {
         return tx("versions", "readonly", async function (t) {
