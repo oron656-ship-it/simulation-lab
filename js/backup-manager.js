@@ -920,22 +920,26 @@
         /* Full read-back verification: every record, exact content. */
         var after = await backend.readPayload();
         var afterStores = after.indexedDB.stores;
-        function verifyStore(store, keyField, records) {
+        async function verifyStore(store, keyField, records) {
           var byKey = Object.create(null);
           (afterStores[store] || []).forEach(function (e) {
             if (e.value && e.value[keyField]) byKey[e.value[keyField]] = e.value;
           });
-          records.forEach(function (rec) {
+          for (var rec of records) {
             var found = byKey[rec[keyField]];
             if (!found) throw new Error("אימות שחזור נכשל: חסר רשומה ב־" + store + " (" + rec[keyField] + ").");
-            if (canonical(found) !== canonical(rec)) {
+            /* Re-encode structured-clone values before comparing. This
+               verifies Map/Set/Blob/TypedArray contents, not empty {} shells. */
+            var expectedEncoded = await root.SimulationBackup.encodeValue(rec);
+            var actualEncoded = await root.SimulationBackup.encodeValue(found);
+            if (canonical(actualEncoded) !== canonical(expectedEncoded)) {
               throw new Error("אימות שחזור נכשל: תוכן שונה ב־" + store + " (" + rec[keyField] + ").");
             }
-          });
+          }
         }
-        verifyStore("projects", "id", projects);
-        verifyStore("versions", "versionId", versions);
-        verifyStore("customComponents", "id", customs);
+        await verifyStore("projects", "id", projects);
+        await verifyStore("versions", "versionId", versions);
+        await verifyStore("customComponents", "id", customs);
         if (creationAdded.projects + creationAdded.models > 0) {
           var creationAfter = JSON.parse((await backend.getLocal(CREATION_KEY)) || "{}");
           Object.keys(creationMap).forEach(function (oldId) {
