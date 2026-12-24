@@ -12,6 +12,12 @@
   var NS = "simulation-lab-backup";
   var META_KEY = "simulation-lab-backup-meta-v1";
   var CREATION_KEY = "simulation-lab-creation-v1";
+  /* Only application data/settings are restorable. Update timestamps and
+     backup metadata are device-local control state and must never be imported. */
+  var RESTORABLE_LOCAL_KEYS = Object.freeze({
+    "simulation-lab-creation-v1": true,
+    "simulation-lab-touch-options": true
+  });
   var MAX_CHAIN = 20;
   var KEEP_FULL_CHAINS = 3;
   var MIN_BUDGET_BYTES = 50 * 1024 * 1024;
@@ -85,18 +91,38 @@
       throw new Error("גרסת פורמט גיבוי לא נתמכת: " + payload.formatVersion + ". לא שונה דבר.");
     }
     var total = 0;
+    var seenStores = Object.create(null);
     Object.keys(payload.indexedDB.stores).forEach(function (store) {
+      if (!Object.prototype.hasOwnProperty.call(KNOWN_STORES, store)) {
+        throw new Error("קובץ הגיבוי מכיל מאגר לא מוכר: " + store + ". לא שונה דבר.");
+      }
+      if (seenStores[store]) throw new Error("מאגר כפול בקובץ הגיבוי: " + store + ".");
+      seenStores[store] = true;
       var arr = payload.indexedDB.stores[store];
       if (!Array.isArray(arr)) throw new Error("מבנה הגיבוי אינו תקין (store " + store + ").");
       total += arr.length;
+      var seenKeys = Object.create(null);
       arr.forEach(function (e) {
         if (!e || typeof e !== "object" || !("key" in e) || !("value" in e)) {
           throw new Error("רשומת גיבוי פגומה ב־" + store + ". לא שונה דבר.");
         }
+        var key = canonical(e.key);
+        if (Object.prototype.hasOwnProperty.call(seenKeys, key)) {
+          throw new Error("מפתח כפול בקובץ הגיבוי ב־" + store + ". לא שונה דבר.");
+        }
+        seenKeys[key] = true;
       });
     });
+    var seenLocalKeys = Object.create(null);
     payload.localStorage.forEach(function (e) {
       if (!e || typeof e.key !== "string") throw new Error("רשומת localStorage פגומה בגיבוי.");
+      if (!Object.prototype.hasOwnProperty.call(RESTORABLE_LOCAL_KEYS, e.key)) {
+        throw new Error("קובץ הגיבוי מכיל מפתח localStorage שאינו מאושר לשחזור: " + e.key + ". לא שונה דבר.");
+      }
+      if (Object.prototype.hasOwnProperty.call(seenLocalKeys, e.key)) {
+        throw new Error("מפתח localStorage כפול בקובץ הגיבוי. לא שונה דבר.");
+      }
+      seenLocalKeys[e.key] = true;
     });
     if (total + payload.localStorage.length > MAX_ENTRIES) {
       throw new Error("בגיבוי יותר מדי רשומות לעיבוד בטוח. לא שונה דבר.");
@@ -106,23 +132,70 @@
   }
 
   /* Decode values encoded by backup-export ($type markers). */
-  function decodeValue(value) {
-    if (Array.isArray(value)) return value.map(decodeValue);
+  function decodeValue(value, ignoreMarker) {
+    if (Array.isArray(value)) return value.map(function (item) { return decodeValue(item); });
     if (value && typeof value === "object") {
-      if (value.$type === "undefined") return undefined;
-      if (value.$type === "Date") return new Date(value.value);
-      if (value.$type === "String") return value.value;
-      if (value.$type === "ArrayBuffer" || value.$type === "TypedArray" || value.$type === "Blob") {
-        var bin = root.atob(value.base64 || "");
-        var bytes = new Uint8Array(bin.length);
-        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        if (value.$type === "ArrayBuffer") return bytes.buffer;
-        if (value.$type === "Blob") return new Blob([bytes], { type: value.mimeType || "" });
-        var Ctor = root[value.constructor] || Uint8Array;
-        return new Ctor(bytes.buffer);
+      if (!ignoreMarker) {
+        if (value.$type === "undefined") return undefined;
+        if (value.$type === "Date") return new Date(value.value);
+        if (value.$type === "String") return value.value;
+        if (value.$type === "BigInt") {
+          if (typeof BigInt !== "function") throw new Error("BigInt אינו נתמך בדפדפן זה.");
+          return BigInt(value.value);
+        }
+        if (value.$type === "RegExp") return new RegExp(value.source, value.flags || "");
+        if (value.$type === "Map") {
+          var decodedMap = new Map();
+          (value.entries || []).forEach(function (pair) {
+            if (!Array.isArray(pair) || pair.length !== 2) throw new Error("נתוני Map פגומים בגיבוי.");
+            decodedMap.set(decodeValue(pair[0]), decodeValue(pair[1]));
+          });
+          return decodedMap;
+        }
+        if (value.$type === "Set") {
+          var decodedSet = new Set();
+          (value.values || []).forEach(function (item) { decodedSet.add(decodeValue(item)); });
+          return decodedSet;
+        }
+        if (value.$type === "Object") return decodeValue(value.value, true);
+        if (value.$type === "ArrayBuffer" || value.$type === "TypedArray" ||
+            value.$type === "DataView" || value.$type === "Blob" || value.$type === "File") {
+          var bin = root.atob(value.base64 || "");
+          var bytes = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          if (value.$type === "ArrayBuffer") return bytes.buffer;
+          if (value.$type === "DataView") return new DataView(bytes.buffer);
+          if (value.$type === "Blob") return new Blob([bytes], { type: value.mimeType || "" });
+          if (value.$type === "File") {
+            return typeof File === "function"
+              ? new File([bytes], value.name || "backup-file", {
+                  type: value.mimeType || "", lastModified: value.lastModified || 0
+                })
+              : new Blob([bytes], { type: value.mimeType || "" });
+          }
+          var typedArrayConstructors = {
+            Int8Array: Int8Array, Uint8Array: Uint8Array, Uint8ClampedArray: Uint8ClampedArray,
+            Int16Array: Int16Array, Uint16Array: Uint16Array, Int32Array: Int32Array,
+            Uint32Array: Uint32Array, Float32Array: Float32Array, Float64Array: Float64Array,
+            BigInt64Array: typeof BigInt64Array === "undefined" ? null : BigInt64Array,
+            BigUint64Array: typeof BigUint64Array === "undefined" ? null : BigUint64Array
+          };
+          var Ctor = typedArrayConstructors[value.constructor];
+          if (value.$type === "TypedArray" && typeof Ctor !== "function") {
+            throw new Error("סוג TypedArray אינו נתמך בקובץ הגיבוי.");
+          }
+          if (value.$type === "TypedArray" && bytes.byteLength % Ctor.BYTES_PER_ELEMENT !== 0) {
+            throw new Error("נתוני TypedArray פגומים בקובץ הגיבוי.");
+          }
+          return value.$type === "TypedArray" ? new Ctor(bytes.buffer) : bytes.buffer;
+        }
       }
       var out = {};
-      Object.keys(value).forEach(function (k) { out[k] = decodeValue(value[k]); });
+      Object.keys(value).forEach(function (k) {
+        Object.defineProperty(out, k, {
+          value: decodeValue(value[k]), enumerable: true, configurable: true, writable: true
+        });
+      });
       return out;
     }
     return value;
@@ -151,9 +224,9 @@
     var hashes = {}, sizes = {}, keys = Object.keys(entries), batchBytes = 0;
     for (var i = 0; i < keys.length; i++) {
       var text = canonical(entries[keys[i]]);
-      sizes[keys[i]] = text.length;
+      sizes[keys[i]] = byteLength(text);
       hashes[keys[i]] = await sha256(text);
-      batchBytes += text.length;
+      batchBytes += byteLength(text);
       if (batchBytes > 1024 * 1024) { batchBytes = 0; await tick(); }
     }
     return { hashes: hashes, sizes: sizes };
@@ -359,11 +432,11 @@
     }
     function recordBytes(rec) {
       if (rec.data && typeof rec.data.bytes === "number") return rec.data.bytes;
-      return canonical(rec.data || {}).length;
+      return byteLength(canonical(rec.data || {}));
     }
     async function externalBytes() {
       var rec = await backend.getBackup("external-ready").catch(function () { return null; });
-      return rec && rec.data && rec.data.text ? rec.data.text.length : 0;
+      return rec && rec.data && rec.data.text ? byteLength(rec.data.text) : 0;
     }
     /* Flexible budget from the real quota; never below the old 50MiB floor
        when quota is unknown, never a hard wall that deadlocks rotation. */
@@ -375,7 +448,7 @@
       return MIN_BUDGET_BYTES;
     }
     async function reconstruct(backupId) {
-      var chain = [], seen = {}, cur = await backend.getBackup(backupId);
+      var chain = [], seen = Object.create(null), cur = await backend.getBackup(backupId);
       while (cur) {
         if (seen[cur.versionId]) throw new Error("שרשרת גיבוי פגומה: מעגל.");
         seen[cur.versionId] = true; chain.unshift(cur);
@@ -383,7 +456,7 @@
         cur = cur.data.baseId ? await backend.getBackup(cur.data.baseId) : null;
         if (!cur) throw new Error("שרשרת גיבוי פגומה: חסר גיבוי בסיס.");
       }
-      var entries = {};
+      var entries = Object.create(null);
       for (var rec of chain) {
         var d = rec.data;
         var expect = await sha256(canonical({ kind: d.kind, baseId: d.baseId || null,
@@ -406,10 +479,18 @@
        the backup simply represents one point in time or fails clearly. */
     async function readConsistentPayload() {
       for (var attempt = 0; attempt < 5; attempt++) {
-        var before = backend.fingerprint ? await backend.fingerprint() : null;
-        var payload = await backend.readPayload();
-        var after = backend.fingerprint ? await backend.fingerprint() : null;
-        if (!before || before === after) return payload;
+        if (backend.snapshot) {
+          /* Each snapshot includes its own payload and fingerprint. Two
+             snapshots detect concurrent edits without a third full read. */
+          var first = await backend.snapshot();
+          var second = await backend.snapshot();
+          if (first.fingerprint === second.fingerprint) return first.payload;
+        } else {
+          var before = backend.fingerprint ? await backend.fingerprint() : null;
+          var payload = await backend.readPayload();
+          var after = backend.fingerprint ? await backend.fingerprint() : null;
+          if (!before || before === after) return payload;
+        }
         await tick();
       }
       throw new Error("הנתונים השתנו בזמן יצירת הגיבוי. הגיבוי ינוסה שוב אוטומטית; העריכה לא נפגעה.");
@@ -439,7 +520,7 @@
           return { skipped: true, reason: "no-change", backupId: last.versionId };
         }
         var chainLen = 0, cur = last;
-        var byId = {}; valid.forEach(function (r) { byId[r.versionId] = r; });
+        var byId = Object.create(null); valid.forEach(function (r) { byId[r.versionId] = r; });
         while (cur && cur.data.kind !== "full") { chainLen++; cur = byId[cur.data.baseId]; }
         var kind = (!last || chainLen >= maxChain - 1) ? "full" : "delta";
         var diff = kind === "full"
@@ -454,7 +535,7 @@
           purpose: reason === "before-dangerous" ? "protection" : "restore-point",
           createdAt: now,
           changed: diff.changed, deleted: diff.deleted, hashes: hashed.hashes,
-          bytes: changedBytes + canonical(hashed.hashes).length + 512,
+          bytes: changedBytes + byteLength(canonical(hashed.hashes)) + 512,
           payloadMeta: { app: payload.app, appVersion: payload.appVersion, exportedAt: payload.exportedAt }
         };
         data.checksum = await sha256(canonical({ kind: data.kind, baseId: data.baseId,
@@ -514,16 +595,17 @@
             doomed.push(cand);
           }
           for (var chain of doomed) {
-            /* Mark retiring first, then delete newest-first. Interruption
-               leaves either a recoverable complete retiring chain or
-               excluded orphans — never a listed-but-broken point, and the
-               newest chains are untouched. */
+            /* Mark every record successfully before deleting anything.
+               If marking fails, stop rotation and preserve the full chain. */
             for (var rec of chain) {
               rec.data.state = "retiring";
-              await backend.putBackup(rec).catch(function () {});
+              await backend.putBackup(rec);
             }
+            /* Delete newest-first. Any failure is surfaced; a complete
+               retiring chain can recover, while an incomplete chain is
+               excluded from restore points. */
             var reversed = chain.slice().reverse();
-            for (var old of reversed) await backend.deleteBackup(old.versionId).catch(function () {});
+            for (var old of reversed) await backend.deleteBackup(old.versionId);
           }
         }
         setMeta({ lastInternalAt: now, lastBackupId: id, lastFailureReason: null });
@@ -582,7 +664,14 @@
       var doomed = chains.slice(0, Math.max(0, chains.length - keep));
       var removed = 0;
       for (var chain of doomed) {
-        for (var rec of chain) { await backend.deleteBackup(rec.versionId); removed++; }
+        for (var rec of chain) {
+          rec.data.state = "retiring";
+          await backend.putBackup(rec);
+        }
+        for (var rec of chain.slice().reverse()) {
+          await backend.deleteBackup(rec.versionId);
+          removed++;
+        }
       }
       return { removed: removed, remainingChains: Math.min(chains.length, keep) };
     }
@@ -604,7 +693,7 @@
         Object.keys(node).forEach(function (k) {
           var v = node[k];
           if (typeof v === "string" && map[v] &&
-              (REF_KEYS[k] || /Ref$/.test(k) || /Id$/.test(k))) node[k] = map[v];
+              (Object.prototype.hasOwnProperty.call(REF_KEYS, k) || /Ref$/.test(k) || /Id$/.test(k))) node[k] = map[v];
           else if (typeof v === "string" && k === "id" && v.indexOf("component:") === 0 &&
                    map[v.slice(10)]) node[k] = "component:" + map[v.slice(10)];
           else remapRefs(v, map);
@@ -615,21 +704,22 @@
       validatePayload(payload);
       var stores = payload.indexedDB.stores;
       Object.keys(stores).forEach(function (store) {
-        if (!KNOWN_STORES[store] && (stores[store] || []).length) {
+        if (!Object.prototype.hasOwnProperty.call(KNOWN_STORES, store) && (stores[store] || []).length) {
           throw new Error("בגיבוי נתונים מסוג לא מוכר (" + store + ") שאי אפשר לשחזר במלואם. השחזור בוטל, לא שונה דבר.");
         }
       });
       var stamp = new Date().toLocaleString("he-IL");
       var errors = [];
       function dupCheck(ids, label) {
-        var seen = {};
+        var seen = Object.create(null);
         ids.forEach(function (id) {
           if (seen[id]) errors.push("מזהה כפול ב" + label + ": " + id);
           seen[id] = true;
         });
       }
       /* --- Mapping tables (source ids untouched in the backup) --- */
-      var projectMap = {}, customMap = {}, versionMap = {}, creationMap = {};
+      var projectMap = Object.create(null), customMap = Object.create(null),
+        versionMap = Object.create(null), creationMap = Object.create(null);
       var rawProjects = (stores.projects || []).map(function (e) { return decodeValue(clone(e.value)); });
       var rawCustoms = (stores.customComponents || []).map(function (e) { return decodeValue(clone(e.value)); });
       var rawVersions = (stores.versions || []).map(function (e) { return decodeValue(clone(e.value)); })
@@ -665,14 +755,18 @@
       }
       /* Component ids: consistent per source project across the project
          and all its versions. */
-      var compMaps = {};
+      var compMaps = Object.create(null);
       function compMapFor(oldProjectId) {
-        if (!compMaps[oldProjectId]) compMaps[oldProjectId] = {};
+        if (!Object.prototype.hasOwnProperty.call(compMaps, oldProjectId)) {
+          compMaps[oldProjectId] = Object.create(null);
+        }
         return compMaps[oldProjectId];
       }
       function mapComponent(oldProjectId, oldCompId) {
         var m = compMapFor(oldProjectId);
-        if (!m[oldCompId]) m[oldCompId] = newId("restored-component");
+        if (!Object.prototype.hasOwnProperty.call(m, oldCompId)) {
+          m[oldCompId] = newId("restored-component");
+        }
         return m[oldCompId];
       }
       function prepareProjectData(data, oldProjectId, label) {
@@ -681,8 +775,9 @@
         dupCheck(comps.map(function (c) { return String(c && c.id); }), "רכיבי " + label);
         comps.forEach(function (c) { if (c && c.id) mapComponent(oldProjectId, String(c.id)); });
         comps.forEach(function (c) {
-          if (c && typeof c.customId === "string" && c.customId && !customMap[c.customId]) {
-            customMap[c.customId] = newId("restored-custom");
+          if (c && typeof c.customId === "string" && c.customId &&
+              !Object.prototype.hasOwnProperty.call(customMap, c.customId)) {
+            errors.push("רכיב ב" + label + " מפנה לרכיב אישי חסר: " + c.customId);
           }
         });
         (Array.isArray(data.connections) ? data.connections : []).forEach(function (conn) {
@@ -695,7 +790,7 @@
           if (conn && conn.id) conn.id = newId("restored-connection");
         });
         if (data.assembly && typeof data.assembly === "object") {
-          var nodeMap = {};
+          var nodeMap = Object.create(null);
           (data.assembly.nodes || []).forEach(function (n) {
             if (n && n.id) {
               var raw = String(n.id);
@@ -721,10 +816,10 @@
             if (j && j.id) j.id = newId("restored-joint");
           });
           if (data.assembly.id) data.assembly.id = newId("restored-assembly");
-          remapRefs(data.assembly, Object.assign({}, nodeMap, compMapFor(oldProjectId)));
+          remapRefs(data.assembly, Object.assign(Object.create(null), nodeMap, compMapFor(oldProjectId)));
         }
         /* One combined map for every reference kind inside project data. */
-        var combined = Object.assign({}, compMapFor(oldProjectId), customMap, projectMap, creationMap);
+        var combined = Object.assign(Object.create(null), compMapFor(oldProjectId), customMap, projectMap, creationMap);
         remapRefs(data, combined);
         return data;
       }
@@ -745,7 +840,7 @@
       });
       var customs = rawCustoms.map(function (value, i) {
         var oldId = String(value.id || stores.customComponents[i].key);
-        remapRefs(value, Object.assign({}, customMap, creationMap));
+        remapRefs(value, Object.assign(Object.create(null), customMap, creationMap));
         value.id = customMap[oldId];
         value.name = String(value.name || "רכיב אישי") + " (שחזור)";
         return value;
@@ -761,23 +856,31 @@
           try { current = JSON.parse(currentRaw || "{}"); } catch (e) { current = {}; }
           current.projects = current.projects || {};
           current.models = current.models || {};
-          var partMaps = {};
+          /* Build one global part-id map first so references between
+             different creation projects/models are remapped consistently. */
+          var partMap = Object.create(null);
           ["projects", "models"].forEach(function (kind) {
             Object.keys(incomingCreation[kind] || {}).forEach(function (oldId) {
-              var item = clone(incomingCreation[kind][oldId]);
-              var partMap = {};
               (function collectParts(node) {
                 if (Array.isArray(node)) { node.forEach(collectParts); return; }
                 if (node && typeof node === "object") {
                   if (typeof node.id === "string" && node.kind) {
-                    if (partMap[node.id]) errors.push("מזהה חלק יצירה כפול: " + node.id);
-                    partMap[node.id] = newId("restored-part");
+                    if (Object.prototype.hasOwnProperty.call(partMap, node.id)) {
+                      errors.push("מזהה חלק יצירה כפול בין פריטים: " + node.id);
+                    } else {
+                      partMap[node.id] = newId("restored-part");
+                    }
                   }
-                  Object.values(node).forEach(collectParts);
+                  Object.keys(node).forEach(function (key) { collectParts(node[key]); });
                 }
-              })(item);
-              partMaps[oldId] = partMap;
-              remapRefs(item, Object.assign({}, creationMap, customMap, partMap));
+              })(incomingCreation[kind][oldId]);
+            });
+          });
+          var creationRefMap = Object.assign(Object.create(null), creationMap, customMap, partMap);
+          ["projects", "models"].forEach(function (kind) {
+            Object.keys(incomingCreation[kind] || {}).forEach(function (oldId) {
+              var item = clone(incomingCreation[kind][oldId]);
+              remapRefs(item, creationRefMap);
               if (item && typeof item === "object") {
                 item.id = creationMap[oldId];
                 item.name = String(item.name || (kind === "projects" ? "פרויקט יצירה" : "מודל")) + " (שחזור)";
@@ -820,29 +923,53 @@
       /* Write phase with compensating rollback. */
       var written = { projects: [], versions: [], customComponents: [] };
       try {
-        if (projects.length) { await backend.putRecords("projects", projects); written.projects = projects.map(function (p) { return p.id; }); }
-        if (versions.length) { await backend.putRecords("versions", versions); written.versions = versions.map(function (v) { return v.versionId; }); }
-        if (customs.length) { await backend.putRecords("customComponents", customs); written.customComponents = customs.map(function (c) { return c.id; }); }
+        if (backend.putAllRecords) {
+          /* Track intended keys before the transaction starts so even an
+             unusual partial commit can be compensated safely. */
+          written.projects = projects.map(function (p) { return p.id; });
+          written.versions = versions.map(function (v) { return v.versionId; });
+          written.customComponents = customs.map(function (c) { return c.id; });
+          await backend.putAllRecords({
+            projects: projects, versions: versions, customComponents: customs
+          });
+        } else {
+          if (projects.length) {
+            written.projects = projects.map(function (p) { return p.id; });
+            await backend.putRecords("projects", projects);
+          }
+          if (versions.length) {
+            written.versions = versions.map(function (v) { return v.versionId; });
+            await backend.putRecords("versions", versions);
+          }
+          if (customs.length) {
+            written.customComponents = customs.map(function (c) { return c.id; });
+            await backend.putRecords("customComponents", customs);
+          }
+        }
         for (var lp of localPlan) await backend.setLocal(lp.key, lp.value);
         /* Full read-back verification: every record, exact content. */
         var after = await backend.readPayload();
         var afterStores = after.indexedDB.stores;
-        function verifyStore(store, keyField, records) {
-          var byKey = {};
+        async function verifyStore(store, keyField, records) {
+          var byKey = Object.create(null);
           (afterStores[store] || []).forEach(function (e) {
             if (e.value && e.value[keyField]) byKey[e.value[keyField]] = e.value;
           });
-          records.forEach(function (rec) {
+          for (var rec of records) {
             var found = byKey[rec[keyField]];
             if (!found) throw new Error("אימות שחזור נכשל: חסר רשומה ב־" + store + " (" + rec[keyField] + ").");
-            if (canonical(found) !== canonical(rec)) {
+            /* Re-encode structured-clone values before comparing. This
+               verifies Map/Set/Blob/TypedArray contents, not empty {} shells. */
+            var expectedEncoded = await root.SimulationBackup.encodeValue(rec);
+            var actualEncoded = await root.SimulationBackup.encodeValue(found);
+            if (canonical(actualEncoded) !== canonical(expectedEncoded)) {
               throw new Error("אימות שחזור נכשל: תוכן שונה ב־" + store + " (" + rec[keyField] + ").");
             }
-          });
+          }
         }
-        verifyStore("projects", "id", projects);
-        verifyStore("versions", "versionId", versions);
-        verifyStore("customComponents", "id", customs);
+        await verifyStore("projects", "id", projects);
+        await verifyStore("versions", "versionId", versions);
+        await verifyStore("customComponents", "id", customs);
         if (creationAdded.projects + creationAdded.models > 0) {
           var creationAfter = JSON.parse((await backend.getLocal(CREATION_KEY)) || "{}");
           Object.keys(creationMap).forEach(function (oldId) {
@@ -858,16 +985,53 @@
           }
         }
       } catch (e) {
+        var rollbackErrors = [];
         for (var store of Object.keys(written)) {
-          if (written[store].length) await backend.deleteRecords(store, written[store]).catch(function () {});
+          if (!written[store].length) continue;
+          try {
+            await backend.deleteRecords(store, written[store]);
+          } catch (deleteError) {
+            rollbackErrors.push("מחיקת רשומות מ-" + store + " נכשלה: " + deleteError.message);
+          }
         }
         for (var lp2 of localPlan) {
           try {
             if (lp2.previous === null) await backend.removeLocal(lp2.key);
             else await backend.setLocal(lp2.key, lp2.previous);
-          } catch (err) {}
+          } catch (restoreError) {
+            rollbackErrors.push("החזרת localStorage (" + lp2.key + ") נכשלה: " + restoreError.message);
+          }
         }
-        throw new Error("השחזור נכשל ובוטל במלואו (rollback), הנתונים הקיימים לא שונו: " + e.message);
+        /* Verify the compensation itself before claiming rollback success. */
+        try {
+          var rollbackPayload = await backend.readPayload();
+          var rollbackStores = rollbackPayload.indexedDB.stores || {};
+          Object.keys(written).forEach(function (storeName) {
+            var removedIds = Object.create(null);
+            written[storeName].forEach(function (key) { removedIds[String(key)] = true; });
+            (rollbackStores[storeName] || []).forEach(function (entry) {
+              var record = entry && entry.value;
+              var keyField = storeName === "versions" ? "versionId" : "id";
+              if (record && Object.prototype.hasOwnProperty.call(removedIds, String(record[keyField]))) {
+                rollbackErrors.push("אימות הביטול נכשל: רשומה שנוספה עדיין קיימת ב־" + storeName + ".");
+              }
+            });
+          });
+          for (var checkLocal of localPlan) {
+            var actualLocal = await backend.getLocal(checkLocal.key);
+            var expectedLocal = checkLocal.previous === null ? null : checkLocal.previous;
+            if (actualLocal !== expectedLocal) {
+              rollbackErrors.push("אימות הביטול נכשל: ערך localStorage לא הוחזר (" + checkLocal.key + ").");
+            }
+          }
+        } catch (verifyRollbackError) {
+          rollbackErrors.push("לא ניתן היה לאמת את תוצאות הביטול: " + verifyRollbackError.message);
+        }
+        if (rollbackErrors.length) {
+          throw new Error("השחזור נכשל וגם הביטול לא הושלם או לא אומת. נדרשת בדיקה ידנית; אין להניח שהנתונים הוחזרו למצבם הקודם. כשל מקורי: " +
+            e.message + ". כשלים בביטול: " + rollbackErrors.join("; "));
+        }
+        throw new Error("השחזור נכשל; פעולות הביטול אומתו. נתוני המקור נשמרו. סיבת הכשל: " + e.message);
       }
       var main = projects[0] || null;
       return {
@@ -936,9 +1100,28 @@
   function browserBackend() {
     function openDb() {
       return new Promise(function (resolve, reject) {
-        var req = root.indexedDB.open("simulation-lab-test-local"); /* no version: never upgrades */
-        req.onsuccess = function () { resolve(req.result); };
-        req.onerror = function () { reject(req.error); };
+        var req = root.indexedDB.open("simulation-lab-test-local");
+        var missing = false;
+        req.onupgradeneeded = function () {
+          missing = true;
+          try { req.transaction.abort(); } catch (e) {}
+        };
+        req.onsuccess = function () {
+          if (missing) {
+            req.result.close();
+            reject(new Error("מסד הנתונים של האפליקציה לא קיים; לא נוצר מסד ריק."));
+            return;
+          }
+          resolve(req.result);
+        };
+        req.onerror = function () {
+          if (missing || (req.error && req.error.name === "AbortError")) {
+            reject(new Error("מסד הנתונים של האפליקציה לא קיים; לא נוצר מסד ריק."));
+          } else reject(req.error || new Error("פתיחת IndexedDB נכשלה."));
+        };
+        req.onblocked = function () {
+          reject(new Error("פתיחת IndexedDB נחסמה. לא בוצע שינוי."));
+        };
       });
     }
     async function tx(stores, mode, fn) {
@@ -947,9 +1130,26 @@
         return await new Promise(function (resolve, reject) {
           var t = db.transaction(stores, mode);
           var out;
-          Promise.resolve(fn(t)).then(function (v) { out = v; }, reject);
-          t.oncomplete = function () { resolve(out); };
-          t.onabort = t.onerror = function () { reject(t.error || new Error("IndexedDB נכשל.")); };
+          var settled = false;
+          function fail(error) {
+            if (settled) return;
+            settled = true;
+            try { if (t.readyState !== "done") t.abort(); } catch (abortError) {}
+            reject(error || new Error("IndexedDB נכשל."));
+          }
+          Promise.resolve().then(function () { return fn(t); }).then(function (v) {
+            out = v;
+          }, fail);
+          t.oncomplete = function () {
+            if (settled) return;
+            settled = true;
+            resolve(out);
+          };
+          t.onabort = t.onerror = function () {
+            if (settled) return;
+            settled = true;
+            reject(t.error || new Error("IndexedDB נכשל או בוטל."));
+          };
         });
       } finally { db.close(); }
     }
@@ -957,16 +1157,19 @@
       r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; }); }
     return {
       readPayload: async function () {
-        var file = await root.SimulationBackup.createBackupFile();
-        return file.payload;
+        return root.SimulationBackup.readPayload();
       },
-      /* Content fingerprint (full values, not lengths): any edit during
-         the snapshot read, even same-length, changes the fingerprint. */
-      fingerprint: async function () {
-        var file = await root.SimulationBackup.createBackupFile();
-        var entries = payloadEntries(file.payload);
+      /* Read and fingerprint one snapshot without allocating a JSON file,
+         Blob, or File object in memory. */
+      snapshot: async function () {
+        var payload = await root.SimulationBackup.readPayload();
+        var entries = payloadEntries(payload);
         var hashed = await hashEntries(entries);
-        return sha256(canonical(hashed.hashes));
+        return { payload: payload, fingerprint: await sha256(canonical(hashed.hashes)) };
+      },
+      fingerprint: async function () {
+        var snapshot = await this.snapshot();
+        return snapshot.fingerprint;
       },
       listBackups: function () {
         return tx("versions", "readonly", async function (t) {
@@ -983,6 +1186,15 @@
           records.forEach(function (r) { os.put(r); });
         });
       },
+      putAllRecords: function (groups) {
+        var names = ["projects", "versions", "customComponents"];
+        return tx(names, "readwrite", function (t) {
+          names.forEach(function (name) {
+            var os = t.objectStore(name);
+            (groups[name] || []).forEach(function (record) { os.put(record); });
+          });
+        });
+      },
       deleteRecords: function (store, keys) {
         return tx(store, "readwrite", function (t) {
           var os = t.objectStore(store);
@@ -990,7 +1202,11 @@
         });
       },
       getLocal: function (key) {
-        try { return root.localStorage.getItem(key); } catch (e) { return null; }
+        try {
+          return root.localStorage.getItem(key);
+        } catch (e) {
+          throw new Error("לא ניתן לקרוא localStorage בזמן שחזור (" + key + "): " + e.message);
+        }
       },
       setLocal: function (key, value) { root.localStorage.setItem(key, value); },
       removeLocal: function (key) { root.localStorage.removeItem(key); },
@@ -1044,8 +1260,23 @@
   async function restoreSelectedPoint(selectedBackupId) {
     return getManager().restoreSelectedPoint(selectedBackupId);
   }
+  async function parseImportText(text) {
+    if (typeof text !== "string" || byteLength(text) > MAX_IMPORT_BYTES) {
+      throw new Error("קובץ הגיבוי גדול מהמותר או אינו טקסט תקין. לא שונה דבר.");
+    }
+    var parsed;
+    try { parsed = JSON.parse(text); }
+    catch (e) { throw new Error("קובץ הגיבוי פגום או קטוע: אינו JSON תקין. לא שונה דבר."); }
+    if (parsed && parsed.format === "simulation-lab-device-backup") {
+      validatePayload(parsed);
+      return { payload: parsed, createdAt: parsed.exportedAt || null, format: "json" };
+    }
+    var archive = await parseSimlab(text);
+    archive.importFormat = "simlab";
+    return archive;
+  }
   async function restoreFromText(text) {
-    var doc = await parseSimlab(text); /* validate first, touch nothing */
+    var doc = await parseImportText(text); /* validate first, touch nothing */
     var protection = await getManager().backup("before-dangerous");
     var result = await getManager().restorePayloadToNewEnvironment(doc.payload);
     result.protectionBackupId = protection && protection.backupId ? protection.backupId : null;
@@ -1112,7 +1343,8 @@
   root.SimulationBackupManager = Object.freeze({
     createManager: createManager, createSimlab: createSimlab, parseSimlab: parseSimlab,
     payloadEntries: payloadEntries, canonical: canonical, sha256: sha256,
-    validatePayload: validatePayload, MAX_IMPORT_BYTES: MAX_IMPORT_BYTES,
+    validatePayload: validatePayload, parseImportText: parseImportText,
+    MAX_IMPORT_BYTES: MAX_IMPORT_BYTES,
     MAX_MESH_NUMBERS: MAX_MESH_NUMBERS, _guardWith: guardWith,
     POLICY_TEXT: POLICY_TEXT,
     getManager: getManager, shareExternal: shareExternal,

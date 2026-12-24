@@ -6,13 +6,22 @@
 (function (root) {
   "use strict";
 
-  var APP_VERSION = "v56";
+  var APP_VERSION = "v62";
   var DB_NAME = "simulation-lab-test-local";
   var EXPECTED_STORES = ["projects", "versions", "customComponents"];
+  var INTERNAL_BACKUP_NAMESPACE = "simulation-lab-backup";
+  var EXPORTABLE_LOCAL_KEYS = Object.freeze({
+    "simulation-lab-creation-v1": true,
+    "simulation-lab-touch-options": true
+  });
 
   function isPlainObject(value) {
     return !!value && typeof value === "object" &&
       Object.prototype.toString.call(value) === "[object Object]";
+  }
+
+  function utf8ByteLength(value) {
+    return new TextEncoder().encode(value).byteLength;
   }
 
   function bytesToBase64(bytes) {
@@ -24,50 +33,103 @@
     return root.btoa(binary);
   }
 
-  async function encodeValue(value) {
+  async function encodeValue(value, ancestors, depth) {
     if (value === null || value === undefined ||
         typeof value === "string" || typeof value === "number" ||
         typeof value === "boolean") {
       return value === undefined ? { "$type": "undefined" } : value;
     }
-    if (Object.prototype.toString.call(value) === "[object Date]") {
-      return { "$type": "Date", value: value.toISOString() };
+    if (typeof value === "bigint") return { "$type": "BigInt", value: String(value) };
+    if (typeof value !== "object") return { "$type": "String", value: String(value) };
+
+    ancestors = ancestors || [];
+    depth = depth || 0;
+    if (depth > 100) throw new Error("מבנה הנתונים מקונן עמוק מדי לייצוא בטוח.");
+    if (ancestors.indexOf(value) !== -1) {
+      throw new Error("נמצאה הפניה מעגלית בנתוני הגיבוי; הייצוא נעצר כדי למנוע קובץ פגום.");
     }
-    if (Object.prototype.toString.call(value) === "[object ArrayBuffer]") {
-      return { "$type": "ArrayBuffer", base64: bytesToBase64(new Uint8Array(value)) };
-    }
-    if (typeof ArrayBuffer !== "undefined" && ArrayBuffer.isView(value)) {
-      var viewBytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
-      return {
-        "$type": "TypedArray",
-        constructor: value.constructor && value.constructor.name,
-        base64: bytesToBase64(viewBytes)
-      };
-    }
-    if (typeof Blob !== "undefined" && value instanceof Blob) {
-      var buffer = await value.arrayBuffer();
-      return {
-        "$type": "Blob",
-        mimeType: value.type || "",
-        base64: bytesToBase64(new Uint8Array(buffer))
-      };
-    }
-    if (Array.isArray(value)) {
-      var outArray = [];
-      for (var i = 0; i < value.length; i++) outArray.push(await encodeValue(value[i]));
-      return outArray;
-    }
-    if (isPlainObject(value)) {
-      var out = {};
-      var keys = Object.keys(value);
-      for (var j = 0; j < keys.length; j++) {
-        out[keys[j]] = await encodeValue(value[keys[j]]);
+    ancestors.push(value);
+    try {
+      if (Object.prototype.toString.call(value) === "[object Date]") {
+        return { "$type": "Date", value: value.toISOString() };
       }
-      return out;
+      if (Object.prototype.toString.call(value) === "[object ArrayBuffer]") {
+        return { "$type": "ArrayBuffer", base64: bytesToBase64(new Uint8Array(value)) };
+      }
+      if (typeof ArrayBuffer !== "undefined" && value instanceof DataView) {
+        return {
+          "$type": "DataView",
+          base64: bytesToBase64(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))
+        };
+      }
+      if (typeof ArrayBuffer !== "undefined" && ArrayBuffer.isView(value)) {
+        var viewBytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+        return {
+          "$type": "TypedArray",
+          constructor: value.constructor && value.constructor.name,
+          base64: bytesToBase64(viewBytes)
+        };
+      }
+      if (typeof File !== "undefined" && value instanceof File) {
+        var fileBuffer = await value.arrayBuffer();
+        return {
+          "$type": "File", name: value.name, lastModified: value.lastModified,
+          mimeType: value.type || "", base64: bytesToBase64(new Uint8Array(fileBuffer))
+        };
+      }
+      if (typeof Blob !== "undefined" && value instanceof Blob) {
+        var buffer = await value.arrayBuffer();
+        return {
+          "$type": "Blob",
+          mimeType: value.type || "",
+          base64: bytesToBase64(new Uint8Array(buffer))
+        };
+      }
+      if (value instanceof Map) {
+        var mapEntries = [];
+        for (var pair of value.entries()) {
+          mapEntries.push([
+            await encodeValue(pair[0], ancestors, depth + 1),
+            await encodeValue(pair[1], ancestors, depth + 1)
+          ]);
+        }
+        return { "$type": "Map", entries: mapEntries };
+      }
+      if (value instanceof Set) {
+        var setValues = [];
+        for (var item of value.values()) {
+          setValues.push(await encodeValue(item, ancestors, depth + 1));
+        }
+        return { "$type": "Set", values: setValues };
+      }
+      if (value instanceof RegExp) {
+        return { "$type": "RegExp", source: value.source, flags: value.flags };
+      }
+      if (Array.isArray(value)) {
+        var outArray = [];
+        for (var i = 0; i < value.length; i++) {
+          outArray.push(await encodeValue(value[i], ancestors, depth + 1));
+        }
+        return outArray;
+      }
+      if (isPlainObject(value)) {
+        var out = {};
+        var keys = Object.keys(value);
+        for (var j = 0; j < keys.length; j++) {
+          Object.defineProperty(out, keys[j], {
+            value: await encodeValue(value[keys[j]], ancestors, depth + 1),
+            enumerable: true, configurable: true, writable: true
+          });
+        }
+        if (Object.prototype.hasOwnProperty.call(value, "$type")) {
+          return { "$type": "Object", value: out };
+        }
+        return out;
+      }
+      return { "$type": "String", value: String(value) };
+    } finally {
+      ancestors.pop();
     }
-    /* Last resort for other structured-cloneable values: keep a readable
-       representation rather than failing the whole backup. */
-    return { "$type": "String", value: String(value) };
   }
 
   function parseMaybeJson(raw) {
@@ -88,6 +150,14 @@
     for (var i = 0; i < storeNames.length; i++) {
       var name = storeNames[i];
       var entries = stores[name] || [];
+      if (name === "versions") {
+        /* Internal recovery chains are device-local protection data, not
+           user project versions. Excluding them prevents recursive backup
+           growth and avoids exporting duplicate recovery archives. */
+        entries = entries.filter(function (entry) {
+          return !(entry && entry.value && entry.value.projectId === INTERNAL_BACKUP_NAMESPACE);
+        });
+      }
       var encodedEntries = [];
       for (var j = 0; j < entries.length; j++) {
         encodedEntries.push({
@@ -152,11 +222,28 @@
         var databases = await root.indexedDB.databases();
         return databases.some(function (db) { return db.name === DB_NAME; });
       } catch (error) {
-        /* Some browsers expose databases() but reject it; fall through to
-           opening the database read-only by name. */
+        /* Fall through to a non-creating existence probe. */
       }
     }
-    return true;
+    return new Promise(function (resolve, reject) {
+      var req = root.indexedDB.open(DB_NAME);
+      var missing = false;
+      req.onupgradeneeded = function () {
+        missing = true;
+        try { req.transaction.abort(); } catch (e) {}
+      };
+      req.onsuccess = function () {
+        req.result.close();
+        resolve(!missing);
+      };
+      req.onerror = function () {
+        if (missing || (req.error && req.error.name === "AbortError")) resolve(false);
+        else reject(req.error || new Error("לא ניתן לבדוק אם מסד הנתונים קיים."));
+      };
+      req.onblocked = function () {
+        reject(new Error("בדיקת קיום מסד הנתונים נחסמה. לא בוצע ייצוא."));
+      };
+    });
   }
 
   async function readIndexedDB() {
@@ -196,9 +283,15 @@
   function readLocalStorage() {
     var entries = [];
     if (!root.localStorage) return entries;
-    for (var i = 0; i < root.localStorage.length; i++) {
-      var key = root.localStorage.key(i);
-      if (key !== null) entries.push({ key: key, value: root.localStorage.getItem(key) });
+    try {
+      for (var i = 0; i < root.localStorage.length; i++) {
+        var key = root.localStorage.key(i);
+        if (key !== null && Object.prototype.hasOwnProperty.call(EXPORTABLE_LOCAL_KEYS, key)) {
+          entries.push({ key: key, value: root.localStorage.getItem(key) });
+        }
+      }
+    } catch (error) {
+      throw new Error("קריאת localStorage נכשלה; הגיבוי נעצר כדי לא לייצא נתונים חלקיים: " + error.message);
     }
     entries.sort(function (a, b) { return a.key.localeCompare(b.key); });
     return entries;
@@ -210,14 +303,19 @@
     return "simulation-lab-backup-" + stamp + ".json";
   }
 
-  async function createBackupFile() {
+  async function readPayload() {
     var exportedAt = new Date().toISOString();
-    var payload = await buildBackupPayload({
+    return buildBackupPayload({
       exportedAt: exportedAt,
       appVersion: APP_VERSION,
       indexedDB: await readIndexedDB(),
       localStorage: readLocalStorage()
     });
+  }
+
+  async function createBackupFile() {
+    var exportedAt = new Date().toISOString();
+    var payload = await readPayload();
     var text = JSON.stringify(payload, null, 2);
     /* Verify the exact text we hand to the user parses as JSON. */
     JSON.parse(text);
@@ -229,7 +327,7 @@
     } catch (error) {
       file = null;
     }
-    return { payload: payload, text: text, blob: blob, file: file, filename: filename };
+    return { payload: payload, text: text, blob: blob, file: file, filename: filename, bytes: utf8ByteLength(text) };
   }
 
   function downloadBackup(backup) {
@@ -279,6 +377,7 @@
   root.SimulationBackup = Object.freeze({
     appVersion: APP_VERSION,
     buildBackupPayload: buildBackupPayload,
+    readPayload: readPayload,
     createBackupFile: createBackupFile,
     exportBackup: exportBackup,
     backupFilename: backupFilename,

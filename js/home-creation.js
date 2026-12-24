@@ -884,7 +884,7 @@
       }
       fileInput.value = ""; refreshAuto();
     });
-    var importBtn = btn("ייבא קובץ .simlab ושחזר לסביבה חדשה", function () { fileInput.click(); });
+    var importBtn = btn("ייבא קובץ גיבוי JSON או .simlab", function () { fileInput.click(); });
     importBtn.className = "home-backup-button";
     backup.appendChild(shareBtn); backup.appendChild(restoreSelect); backup.appendChild(restoreBtn);
     backup.appendChild(importBtn); backup.appendChild(fileInput);

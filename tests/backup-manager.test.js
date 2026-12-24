@@ -7,10 +7,13 @@ const path = require("path");
 globalThis.window = undefined;
 require(path.join(__dirname, "..", "js", "backup-manager.js"));
 const BM = globalThis.SimulationBackupManager;
+require(path.join(__dirname, "..", "js", "backup-export.js"));
+const BackupExport = globalThis.SimulationBackup;
 assert(BM, "SimulationBackupManager exported");
+assert(BackupExport, "SimulationBackup export module loaded");
 
 const NS = "simulation-lab-backup";
-const clone = (v) => JSON.parse(JSON.stringify(v));
+const clone = (v) => structuredClone(v);
 
 function projectData(marker) {
   return {
@@ -37,7 +40,8 @@ function makeBackend(marker) {
   const stores = { projects: new Map(), versions: new Map(), customComponents: new Map() };
   const local = new Map();
   const backend = {
-    stores, local, meta: {}, failStore: null, fingerprintHook: null,
+    stores, local, meta: {}, failStore: null, failDeleteStore: null,
+    failLocalKey: null, failPutBackupState: null, silentDeleteStore: null, fingerprintHook: null,
     setMarker(m) {
       stores.projects.set("p1", { id: "p1", name: "proj-" + m, updatedAt: m, data: projectData(m) });
       stores.versions.set("v1", { versionId: "v1", projectId: "p1", createdAt: "t", data: projectData(m) });
@@ -71,16 +75,37 @@ function makeBackend(marker) {
     async listBackups() {
       return [...stores.versions.values()].filter((v) => v.projectId === NS).map(clone);
     },
-    async putBackup(rec) { stores.versions.set(rec.versionId, clone(rec)); },
+    async putBackup(rec) {
+      if (backend.failPutBackupState && rec.data && rec.data.state === backend.failPutBackupState) {
+        throw new Error("injected backup state write failure " + rec.data.state);
+      }
+      stores.versions.set(rec.versionId, clone(rec));
+    },
     async getBackup(id) { const r = stores.versions.get(id); return r ? clone(r) : null; },
     async deleteBackup(id) { stores.versions.delete(id); },
     async putRecords(store, records) {
       if (backend.failStore === store) throw new Error("injected write failure " + store);
       for (const r of records) stores[store].set(r.id || r.versionId, clone(r));
     },
-    async deleteRecords(store, keys) { for (const k of keys) stores[store].delete(k); },
+    async putAllRecords(groups) {
+      const staged = {};
+      for (const name of ["projects", "versions", "customComponents"]) {
+        staged[name] = new Map(stores[name]);
+        if (backend.failStore === name) throw new Error("injected atomic write failure " + name);
+        for (const r of groups[name] || []) staged[name].set(r.id || r.versionId, clone(r));
+      }
+      for (const name of Object.keys(staged)) stores[name] = staged[name];
+    },
+    async deleteRecords(store, keys) {
+      if (backend.failDeleteStore === store) throw new Error("injected rollback failure " + store);
+      if (backend.silentDeleteStore === store) return;
+      for (const k of keys) stores[store].delete(k);
+    },
     async getLocal(k) { return local.has(k) ? local.get(k) : null; },
-    async setLocal(k, v) { local.set(k, v); },
+    async setLocal(k, v) {
+      if (backend.failLocalKey === k) throw new Error("injected localStorage write failure " + k);
+      local.set(k, v);
+    },
     async removeLocal(k) { local.delete(k); },
     getMeta() { return clone(backend.meta); },
     setMeta(m) { backend.meta = clone(m); },
@@ -200,10 +225,105 @@ async function test(name, fn) {
     const payload = await b.readPayload();
     b.failStore = "versions";
     const localBefore = b.local.get("simulation-lab-creation-v1");
-    await assert.rejects(() => m.restorePayloadToNewEnvironment(payload), /rollback/);
+    await assert.rejects(() => m.restorePayloadToNewEnvironment(payload), /פעולות הביטול אומתו|הביטול לא הושלם/);
     assert.strictEqual(b.stores.projects.size, 1, "no partial project left");
     assert.strictEqual(b.stores.customComponents.size, 1, "no partial custom left");
     assert.strictEqual(b.local.get("simulation-lab-creation-v1"), localBefore, "creation unchanged");
+  });
+
+  await test("rollback failure is reported honestly and never claimed as fully reverted", async () => {
+    const b = makeBackend("A");
+    const m = BM.createManager(b);
+    const payload = await b.readPayload();
+    b.failLocalKey = "simulation-lab-creation-v1";
+    b.failDeleteStore = "projects";
+    await assert.rejects(
+      () => m.restorePayloadToNewEnvironment(payload),
+      /הביטול לא הושלם/
+    );
+    assert.strictEqual(b.stores.projects.size, 2,
+      "test backend deliberately retains the project when rollback deletion fails");
+  });
+
+  await test("rollback read-back catches silent delete failures", async () => {
+    const b = makeBackend("A");
+    const m = BM.createManager(b);
+    const payload = await b.readPayload();
+    b.failLocalKey = "simulation-lab-creation-v1";
+    b.silentDeleteStore = "projects";
+    await assert.rejects(
+      () => m.restorePayloadToNewEnvironment(payload),
+      /אימות הביטול נכשל/
+    );
+    assert.strictEqual(b.stores.projects.size, 2,
+      "the test simulates a delete that resolves without removing the record");
+  });
+
+  await test("restore rejects unapproved localStorage keys and duplicate record keys before writes", async () => {
+    const b = makeBackend("A");
+    const m = BM.createManager(b);
+    const payload = await b.readPayload();
+    payload.localStorage.push({ key: "simulation-lab-main-last-update-v1", value: "old-device-state" });
+    const before = b.stores.projects.size;
+    await assert.rejects(() => m.restorePayloadToNewEnvironment(payload), /שאינו מאושר לשחזור/);
+    assert.strictEqual(b.stores.projects.size, before);
+    payload.localStorage.pop();
+    payload.indexedDB.stores.projects.push(clone(payload.indexedDB.stores.projects[0]));
+    await assert.rejects(() => m.restorePayloadToNewEnvironment(payload), /מפתח כפול/);
+    assert.strictEqual(b.stores.projects.size, before);
+  });
+
+  await test("prototype-sensitive IDs are safely remapped", async () => {
+    const b = makeBackend("A");
+    const m = BM.createManager(b);
+    const payload = await b.readPayload();
+    payload.indexedDB.stores.projects[0].value.id = "__proto__";
+    payload.indexedDB.stores.versions[0].value.projectId = "__proto__";
+    payload.indexedDB.stores.customComponents[0].value.id = "constructor";
+    payload.indexedDB.stores.customComponents[0].value.selfRef = "constructor";
+    payload.indexedDB.stores.projects[0].value.data.components[1].customId = "constructor";
+    payload.indexedDB.stores.projects[0].value.data.components[1].customDefinition.id = "constructor";
+    payload.indexedDB.stores.versions[0].value.data.components[1].customId = "constructor";
+    payload.indexedDB.stores.versions[0].value.data.components[1].customDefinition.id = "constructor";
+    const result = await m.restorePayloadToNewEnvironment(payload);
+    const restoredProject = b.stores.projects.get(result.projectId);
+    assert(restoredProject && restoredProject.id !== "__proto__");
+    const customId = restoredProject.data.components[1].customId;
+    assert(customId !== "constructor");
+    assert.strictEqual(b.stores.customComponents.get(customId).selfRef, customId);
+  });
+
+  await test("backup encoder rejects circular values without hanging or corrupting output", async () => {
+    const cyclic = { name: "cycle" };
+    cyclic.self = cyclic;
+    await assert.rejects(() => BackupExport.encodeValue(cyclic), /מעגלית/);
+  });
+
+  await test("encoded Map Set BigInt and reserved $type objects survive restore", async () => {
+    const b = makeBackend("A");
+    const m = BM.createManager(b);
+    const payload = await b.readPayload();
+    const source = {
+      map: new Map([["key", 123n]]),
+      set: new Set(["alpha", "beta"]),
+      literal: { "$type": "Date", value: "this is user data" },
+      typed: new Uint16Array([4, 8, 15, 16, 23, 42]),
+      view: new DataView(new Uint8Array([10, 20, 30]).buffer)
+    };
+    payload.indexedDB.stores.customComponents[0].value.structured =
+      await BackupExport.encodeValue(source);
+    const result = await m.restorePayloadToNewEnvironment(payload);
+    const restoredId = result.idMapping.customComponents.cu1;
+    const restored = b.stores.customComponents.get(restoredId).structured;
+    assert(restored.map instanceof Map);
+    assert.strictEqual(restored.map.get("key"), 123n);
+    assert(restored.set instanceof Set);
+    assert.deepStrictEqual(Array.from(restored.set), ["alpha", "beta"]);
+    assert.deepStrictEqual(restored.literal, source.literal);
+    assert(restored.typed instanceof Uint16Array);
+    assert.deepStrictEqual(Array.from(restored.typed), [4, 8, 15, 16, 23, 42]);
+    assert(restored.view instanceof DataView);
+    assert.deepStrictEqual(Array.from(new Uint8Array(restored.view.buffer)), [10, 20, 30]);
   });
 
   await test("interrupted rotation: orphan delta never listed; retiring chain recovers", async () => {
@@ -226,6 +346,19 @@ async function test(name, fn) {
     await b2.putBackup(rec);
     const pts2 = await m2.listRestorePoints();
     assert(pts2.some((p) => p.id === f2.backupId), "complete retiring chain recovered to valid");
+  });
+
+  await test("rotation stops before deleting a chain if retiring state cannot be saved", async () => {
+    const b = makeBackend("A");
+    const m = BM.createManager(b, { maxChain: 1, keepFullChains: 1 });
+    const first = await m.backup("manual");
+    b.setMarker("B");
+    b.failPutBackupState = "retiring";
+    await assert.rejects(() => m.backup("manual"), /injected backup state write failure/);
+    b.failPutBackupState = null;
+    const points = await m.listRestorePoints();
+    assert(points.some((p) => p.id === first.backupId),
+      "old chain remains available when its retiring marker could not be committed");
   });
 
   await test("rotation keeps newest chains; selected oldest survives protection backup", async () => {
@@ -299,6 +432,30 @@ async function test(name, fn) {
     const tampered = JSON.parse(text);
     tampered.createdAt = "2099-01-01T00:00:00.000Z";
     await assert.rejects(() => BM.parseSimlab(JSON.stringify(tampered)), /checksum/);
+  });
+
+  await test("device export excludes internal backup chains from user versions", async () => {
+    const b = makeBackend("A");
+    const payload = await b.readPayload();
+    payload.indexedDB.stores.versions.push({
+      key: "internal-backup-record",
+      value: { versionId: "internal-backup-record", projectId: NS, data: { kind: "full" } }
+    });
+    const exported = await BackupExport.buildBackupPayload(payload);
+    assert.strictEqual(exported.indexedDB.stores.versions.length, 1);
+    assert.strictEqual(exported.counts.indexedDBByStore.versions, 1);
+  });
+
+  await test("both direct JSON exports and .simlab archives are accepted for import", async () => {
+    const b = makeBackend("A");
+    const payload = await b.readPayload();
+    const jsonImport = await BM.parseImportText(JSON.stringify(payload));
+    assert.strictEqual(jsonImport.format, "json");
+    assert.strictEqual(jsonImport.payload.format, "simulation-lab-device-backup");
+    const simlabText = await BM.createSimlab(payload);
+    const simlabImport = await BM.parseImportText(simlabText);
+    assert.strictEqual(simlabImport.importFormat, "simlab");
+    assert.strictEqual(simlabImport.payload.format, "simulation-lab-device-backup");
   });
 
   await test("reopen: new manager over same storage lists and restores points", async () => {
