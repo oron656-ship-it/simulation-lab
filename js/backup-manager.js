@@ -535,7 +535,7 @@
           purpose: reason === "before-dangerous" ? "protection" : "restore-point",
           createdAt: now,
           changed: diff.changed, deleted: diff.deleted, hashes: hashed.hashes,
-          bytes: changedBytes + canonical(hashed.hashes).length + 512,
+          bytes: changedBytes + byteLength(canonical(hashed.hashes)) + 512,
           payloadMeta: { app: payload.app, appVersion: payload.appVersion, exportedAt: payload.exportedAt }
         };
         data.checksum = await sha256(canonical({ kind: data.kind, baseId: data.baseId,
