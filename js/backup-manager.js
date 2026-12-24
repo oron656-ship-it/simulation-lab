@@ -915,9 +915,20 @@
       /* Write phase with compensating rollback. */
       var written = { projects: [], versions: [], customComponents: [] };
       try {
-        if (projects.length) { await backend.putRecords("projects", projects); written.projects = projects.map(function (p) { return p.id; }); }
-        if (versions.length) { await backend.putRecords("versions", versions); written.versions = versions.map(function (v) { return v.versionId; }); }
-        if (customs.length) { await backend.putRecords("customComponents", customs); written.customComponents = customs.map(function (c) { return c.id; }); }
+        if (backend.putAllRecords) {
+          /* One IndexedDB transaction across all application stores. Either
+             every project/version/custom record commits, or none does. */
+          await backend.putAllRecords({
+            projects: projects, versions: versions, customComponents: customs
+          });
+          written.projects = projects.map(function (p) { return p.id; });
+          written.versions = versions.map(function (v) { return v.versionId; });
+          written.customComponents = customs.map(function (c) { return c.id; });
+        } else {
+          if (projects.length) { await backend.putRecords("projects", projects); written.projects = projects.map(function (p) { return p.id; }); }
+          if (versions.length) { await backend.putRecords("versions", versions); written.versions = versions.map(function (v) { return v.versionId; }); }
+          if (customs.length) { await backend.putRecords("customComponents", customs); written.customComponents = customs.map(function (c) { return c.id; }); }
+        }
         for (var lp of localPlan) await backend.setLocal(lp.key, lp.value);
         /* Full read-back verification: every record, exact content. */
         var after = await backend.readPayload();
@@ -1131,6 +1142,15 @@
         return tx(store, "readwrite", function (t) {
           var os = t.objectStore(store);
           records.forEach(function (r) { os.put(r); });
+        });
+      },
+      putAllRecords: function (groups) {
+        var names = ["projects", "versions", "customComponents"];
+        return tx(names, "readwrite", function (t) {
+          names.forEach(function (name) {
+            var os = t.objectStore(name);
+            (groups[name] || []).forEach(function (record) { os.put(record); });
+          });
         });
       },
       deleteRecords: function (store, keys) {
