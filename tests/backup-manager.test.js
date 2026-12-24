@@ -7,7 +7,10 @@ const path = require("path");
 globalThis.window = undefined;
 require(path.join(__dirname, "..", "js", "backup-manager.js"));
 const BM = globalThis.SimulationBackupManager;
+require(path.join(__dirname, "..", "js", "backup-export.js"));
+const BackupExport = globalThis.SimulationBackup;
 assert(BM, "SimulationBackupManager exported");
+assert(BackupExport, "SimulationBackup export module loaded");
 
 const NS = "simulation-lab-backup";
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -37,7 +40,7 @@ function makeBackend(marker) {
   const stores = { projects: new Map(), versions: new Map(), customComponents: new Map() };
   const local = new Map();
   const backend = {
-    stores, local, meta: {}, failStore: null, fingerprintHook: null,
+    stores, local, meta: {}, failStore: null, failDeleteStore: null, fingerprintHook: null,
     setMarker(m) {
       stores.projects.set("p1", { id: "p1", name: "proj-" + m, updatedAt: m, data: projectData(m) });
       stores.versions.set("v1", { versionId: "v1", projectId: "p1", createdAt: "t", data: projectData(m) });
@@ -78,7 +81,10 @@ function makeBackend(marker) {
       if (backend.failStore === store) throw new Error("injected write failure " + store);
       for (const r of records) stores[store].set(r.id || r.versionId, clone(r));
     },
-    async deleteRecords(store, keys) { for (const k of keys) stores[store].delete(k); },
+    async deleteRecords(store, keys) {
+      if (backend.failDeleteStore === store) throw new Error("injected rollback failure " + store);
+      for (const k of keys) stores[store].delete(k);
+    },
     async getLocal(k) { return local.has(k) ? local.get(k) : null; },
     async setLocal(k, v) { local.set(k, v); },
     async removeLocal(k) { local.delete(k); },
@@ -200,10 +206,63 @@ async function test(name, fn) {
     const payload = await b.readPayload();
     b.failStore = "versions";
     const localBefore = b.local.get("simulation-lab-creation-v1");
-    await assert.rejects(() => m.restorePayloadToNewEnvironment(payload), /rollback/);
+    await assert.rejects(() => m.restorePayloadToNewEnvironment(payload), /בוטל|rollback/);
     assert.strictEqual(b.stores.projects.size, 1, "no partial project left");
     assert.strictEqual(b.stores.customComponents.size, 1, "no partial custom left");
     assert.strictEqual(b.local.get("simulation-lab-creation-v1"), localBefore, "creation unchanged");
+  });
+
+  await test("rollback failure is reported honestly and never claimed as fully reverted", async () => {
+    const b = makeBackend("A");
+    const m = BM.createManager(b);
+    const payload = await b.readPayload();
+    b.failStore = "versions";
+    b.failDeleteStore = "projects";
+    await assert.rejects(
+      () => m.restorePayloadToNewEnvironment(payload),
+      /הביטול לא הושלם/
+    );
+    assert.strictEqual(b.stores.projects.size, 2,
+      "test backend deliberately retains the project when rollback deletion fails");
+  });
+
+  await test("prototype-sensitive IDs are safely remapped", async () => {
+    const b = makeBackend("A");
+    const m = BM.createManager(b);
+    const payload = await b.readPayload();
+    payload.indexedDB.stores.projects[0].value.id = "__proto__";
+    payload.indexedDB.stores.versions[0].value.projectId = "__proto__";
+    payload.indexedDB.stores.customComponents[0].value.id = "constructor";
+    payload.indexedDB.stores.customComponents[0].value.selfRef = "constructor";
+    payload.indexedDB.stores.projects[0].value.data.components[1].customId = "constructor";
+    payload.indexedDB.stores.projects[0].value.data.components[1].customDefinition.id = "constructor";
+    const result = await m.restorePayloadToNewEnvironment(payload);
+    const restoredProject = b.stores.projects.get(result.projectId);
+    assert(restoredProject && restoredProject.id !== "__proto__");
+    const customId = restoredProject.data.components[1].customId;
+    assert(customId !== "constructor");
+    assert.strictEqual(b.stores.customComponents.get(customId).selfRef, customId);
+  });
+
+  await test("encoded Map Set BigInt and reserved $type objects survive restore", async () => {
+    const b = makeBackend("A");
+    const m = BM.createManager(b);
+    const payload = await b.readPayload();
+    const source = {
+      map: new Map([["key", 123n]]),
+      set: new Set(["alpha", "beta"]),
+      literal: { "$type": "Date", value: "this is user data" }
+    };
+    payload.indexedDB.stores.customComponents[0].value.structured =
+      await BackupExport.encodeValue(source);
+    const result = await m.restorePayloadToNewEnvironment(payload);
+    const restoredId = result.idMapping.customComponents.cu1;
+    const restored = b.stores.customComponents.get(restoredId).structured;
+    assert(restored.map instanceof Map);
+    assert.strictEqual(restored.map.get("key"), 123n);
+    assert(restored.set instanceof Set);
+    assert.deepStrictEqual(Array.from(restored.set), ["alpha", "beta"]);
+    assert.deepStrictEqual(restored.literal, source.literal);
   });
 
   await test("interrupted rotation: orphan delta never listed; retiring chain recovers", async () => {
