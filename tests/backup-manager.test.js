@@ -260,6 +260,12 @@ async function test(name, fn) {
     assert.strictEqual(b.stores.customComponents.get(customId).selfRef, customId);
   });
 
+  await test("backup encoder rejects circular values without hanging or corrupting output", async () => {
+    const cyclic = { name: "cycle" };
+    cyclic.self = cyclic;
+    await assert.rejects(() => BackupExport.encodeValue(cyclic), /מעגלית/);
+  });
+
   await test("encoded Map Set BigInt and reserved $type objects survive restore", async () => {
     const b = makeBackend("A");
     const m = BM.createManager(b);
@@ -268,7 +274,8 @@ async function test(name, fn) {
       map: new Map([["key", 123n]]),
       set: new Set(["alpha", "beta"]),
       literal: { "$type": "Date", value: "this is user data" },
-      typed: new Uint16Array([4, 8, 15, 16, 23, 42])
+      typed: new Uint16Array([4, 8, 15, 16, 23, 42]),
+      view: new DataView(new Uint8Array([10, 20, 30]).buffer)
     };
     payload.indexedDB.stores.customComponents[0].value.structured =
       await BackupExport.encodeValue(source);
@@ -282,6 +289,8 @@ async function test(name, fn) {
     assert.deepStrictEqual(restored.literal, source.literal);
     assert(restored.typed instanceof Uint16Array);
     assert.deepStrictEqual(Array.from(restored.typed), [4, 8, 15, 16, 23, 42]);
+    assert(restored.view instanceof DataView);
+    assert.deepStrictEqual(Array.from(new Uint8Array(restored.view.buffer)), [10, 20, 30]);
   });
 
   await test("interrupted rotation: orphan delta never listed; retiring chain recovers", async () => {
