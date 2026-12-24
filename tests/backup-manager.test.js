@@ -40,7 +40,8 @@ function makeBackend(marker) {
   const stores = { projects: new Map(), versions: new Map(), customComponents: new Map() };
   const local = new Map();
   const backend = {
-    stores, local, meta: {}, failStore: null, failDeleteStore: null, fingerprintHook: null,
+    stores, local, meta: {}, failStore: null, failDeleteStore: null,
+    failLocalKey: null, fingerprintHook: null,
     setMarker(m) {
       stores.projects.set("p1", { id: "p1", name: "proj-" + m, updatedAt: m, data: projectData(m) });
       stores.versions.set("v1", { versionId: "v1", projectId: "p1", createdAt: "t", data: projectData(m) });
@@ -81,12 +82,24 @@ function makeBackend(marker) {
       if (backend.failStore === store) throw new Error("injected write failure " + store);
       for (const r of records) stores[store].set(r.id || r.versionId, clone(r));
     },
+    async putAllRecords(groups) {
+      const staged = {};
+      for (const name of ["projects", "versions", "customComponents"]) {
+        staged[name] = new Map(stores[name]);
+        if (backend.failStore === name) throw new Error("injected atomic write failure " + name);
+        for (const r of groups[name] || []) staged[name].set(r.id || r.versionId, clone(r));
+      }
+      for (const name of Object.keys(staged)) stores[name] = staged[name];
+    },
     async deleteRecords(store, keys) {
       if (backend.failDeleteStore === store) throw new Error("injected rollback failure " + store);
       for (const k of keys) stores[store].delete(k);
     },
     async getLocal(k) { return local.has(k) ? local.get(k) : null; },
-    async setLocal(k, v) { local.set(k, v); },
+    async setLocal(k, v) {
+      if (backend.failLocalKey === k) throw new Error("injected localStorage write failure " + k);
+      local.set(k, v);
+    },
     async removeLocal(k) { local.delete(k); },
     getMeta() { return clone(backend.meta); },
     setMeta(m) { backend.meta = clone(m); },
@@ -216,7 +229,7 @@ async function test(name, fn) {
     const b = makeBackend("A");
     const m = BM.createManager(b);
     const payload = await b.readPayload();
-    b.failStore = "versions";
+    b.failLocalKey = "simulation-lab-creation-v1";
     b.failDeleteStore = "projects";
     await assert.rejects(
       () => m.restorePayloadToNewEnvironment(payload),
