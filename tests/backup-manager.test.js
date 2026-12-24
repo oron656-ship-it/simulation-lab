@@ -226,6 +226,20 @@ async function test(name, fn) {
       "test backend deliberately retains the project when rollback deletion fails");
   });
 
+  await test("restore rejects unapproved localStorage keys and duplicate record keys before writes", async () => {
+    const b = makeBackend("A");
+    const m = BM.createManager(b);
+    const payload = await b.readPayload();
+    payload.localStorage.push({ key: "simulation-lab-main-last-update-v1", value: "old-device-state" });
+    const before = b.stores.projects.size;
+    await assert.rejects(() => m.restorePayloadToNewEnvironment(payload), /שאינו מאושר לשחזור/);
+    assert.strictEqual(b.stores.projects.size, before);
+    payload.localStorage.pop();
+    payload.indexedDB.stores.projects.push(clone(payload.indexedDB.stores.projects[0]));
+    await assert.rejects(() => m.restorePayloadToNewEnvironment(payload), /מפתח כפול/);
+    assert.strictEqual(b.stores.projects.size, before);
+  });
+
   await test("prototype-sensitive IDs are safely remapped", async () => {
     const b = makeBackend("A");
     const m = BM.createManager(b);
@@ -251,7 +265,8 @@ async function test(name, fn) {
     const source = {
       map: new Map([["key", 123n]]),
       set: new Set(["alpha", "beta"]),
-      literal: { "$type": "Date", value: "this is user data" }
+      literal: { "$type": "Date", value: "this is user data" },
+      typed: new Uint16Array([4, 8, 15, 16, 23, 42])
     };
     payload.indexedDB.stores.customComponents[0].value.structured =
       await BackupExport.encodeValue(source);
@@ -263,6 +278,8 @@ async function test(name, fn) {
     assert(restored.set instanceof Set);
     assert.deepStrictEqual(Array.from(restored.set), ["alpha", "beta"]);
     assert.deepStrictEqual(restored.literal, source.literal);
+    assert(restored.typed instanceof Uint16Array);
+    assert.deepStrictEqual(Array.from(restored.typed), [4, 8, 15, 16, 23, 42]);
   });
 
   await test("interrupted rotation: orphan delta never listed; retiring chain recovers", async () => {
