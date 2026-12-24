@@ -1123,15 +1123,15 @@
       r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; }); }
     return {
       readPayload: async function () {
-        var file = await root.SimulationBackup.createBackupFile();
-        return file.payload;
+        return root.SimulationBackup.readPayload();
       },
-      /* Read and fingerprint one snapshot together. */
+      /* Read and fingerprint one snapshot without allocating a JSON file,
+         Blob, or File object in memory. */
       snapshot: async function () {
-        var file = await root.SimulationBackup.createBackupFile();
-        var entries = payloadEntries(file.payload);
+        var payload = await root.SimulationBackup.readPayload();
+        var entries = payloadEntries(payload);
         var hashed = await hashEntries(entries);
-        return { payload: file.payload, fingerprint: await sha256(canonical(hashed.hashes)) };
+        return { payload: payload, fingerprint: await sha256(canonical(hashed.hashes)) };
       },
       fingerprint: async function () {
         var snapshot = await this.snapshot();
