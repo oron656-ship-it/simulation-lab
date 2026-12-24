@@ -41,7 +41,7 @@ function makeBackend(marker) {
   const local = new Map();
   const backend = {
     stores, local, meta: {}, failStore: null, failDeleteStore: null,
-    failLocalKey: null, fingerprintHook: null,
+    failLocalKey: null, failPutBackupState: null, fingerprintHook: null,
     setMarker(m) {
       stores.projects.set("p1", { id: "p1", name: "proj-" + m, updatedAt: m, data: projectData(m) });
       stores.versions.set("v1", { versionId: "v1", projectId: "p1", createdAt: "t", data: projectData(m) });
@@ -75,7 +75,12 @@ function makeBackend(marker) {
     async listBackups() {
       return [...stores.versions.values()].filter((v) => v.projectId === NS).map(clone);
     },
-    async putBackup(rec) { stores.versions.set(rec.versionId, clone(rec)); },
+    async putBackup(rec) {
+      if (backend.failPutBackupState && rec.data && rec.data.state === backend.failPutBackupState) {
+        throw new Error("injected backup state write failure " + rec.data.state);
+      }
+      stores.versions.set(rec.versionId, clone(rec));
+    },
     async getBackup(id) { const r = stores.versions.get(id); return r ? clone(r) : null; },
     async deleteBackup(id) { stores.versions.delete(id); },
     async putRecords(store, records) {
@@ -326,6 +331,19 @@ async function test(name, fn) {
     await b2.putBackup(rec);
     const pts2 = await m2.listRestorePoints();
     assert(pts2.some((p) => p.id === f2.backupId), "complete retiring chain recovered to valid");
+  });
+
+  await test("rotation stops before deleting a chain if retiring state cannot be saved", async () => {
+    const b = makeBackend("A");
+    const m = BM.createManager(b, { maxChain: 1, keepFullChains: 1 });
+    const first = await m.backup("manual");
+    b.setMarker("B");
+    b.failPutBackupState = "retiring";
+    await assert.rejects(() => m.backup("manual"), /injected backup state write failure/);
+    b.failPutBackupState = null;
+    const points = await m.listRestorePoints();
+    assert(points.some((p) => p.id === first.backupId),
+      "old chain remains available when its retiring marker could not be committed");
   });
 
   await test("rotation keeps newest chains; selected oldest survives protection backup", async () => {
