@@ -419,6 +419,18 @@ async function test(name, fn) {
     await assert.rejects(() => BM.parseSimlab(JSON.stringify(tampered)), /checksum/);
   });
 
+  await test("both direct JSON exports and .simlab archives are accepted for import", async () => {
+    const b = makeBackend("A");
+    const payload = await b.readPayload();
+    const jsonImport = await BM.parseImportText(JSON.stringify(payload));
+    assert.strictEqual(jsonImport.format, "json");
+    assert.strictEqual(jsonImport.payload.format, "simulation-lab-device-backup");
+    const simlabText = await BM.createSimlab(payload);
+    const simlabImport = await BM.parseImportText(simlabText);
+    assert.strictEqual(simlabImport.format, "simlab");
+    assert.strictEqual(simlabImport.payload.format, "simulation-lab-device-backup");
+  });
+
   await test("reopen: new manager over same storage lists and restores points", async () => {
     const mNew = BM.createManager(backend);
     const pts = await mNew.listRestorePoints();
