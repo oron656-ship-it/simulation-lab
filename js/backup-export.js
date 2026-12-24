@@ -9,6 +9,7 @@
   var APP_VERSION = "v62";
   var DB_NAME = "simulation-lab-test-local";
   var EXPECTED_STORES = ["projects", "versions", "customComponents"];
+  var INTERNAL_BACKUP_NAMESPACE = "simulation-lab-backup";
   var EXPORTABLE_LOCAL_KEYS = Object.freeze({
     "simulation-lab-creation-v1": true,
     "simulation-lab-touch-options": true
@@ -149,6 +150,14 @@
     for (var i = 0; i < storeNames.length; i++) {
       var name = storeNames[i];
       var entries = stores[name] || [];
+      if (name === "versions") {
+        /* Internal recovery chains are device-local protection data, not
+           user project versions. Excluding them prevents recursive backup
+           growth and avoids exporting duplicate recovery archives. */
+        entries = entries.filter(function (entry) {
+          return !(entry && entry.value && entry.value.projectId === INTERNAL_BACKUP_NAMESPACE);
+        });
+      }
       var encodedEntries = [];
       for (var j = 0; j < entries.length; j++) {
         encodedEntries.push({
