@@ -12,6 +12,12 @@
   var NS = "simulation-lab-backup";
   var META_KEY = "simulation-lab-backup-meta-v1";
   var CREATION_KEY = "simulation-lab-creation-v1";
+  /* Only application data/settings are restorable. Update timestamps and
+     backup metadata are device-local control state and must never be imported. */
+  var RESTORABLE_LOCAL_KEYS = Object.freeze({
+    "simulation-lab-creation-v1": true,
+    "simulation-lab-touch-options": true
+  });
   var MAX_CHAIN = 20;
   var KEEP_FULL_CHAINS = 3;
   var MIN_BUDGET_BYTES = 50 * 1024 * 1024;
@@ -110,6 +116,9 @@
     var seenLocalKeys = Object.create(null);
     payload.localStorage.forEach(function (e) {
       if (!e || typeof e.key !== "string") throw new Error("רשומת localStorage פגומה בגיבוי.");
+      if (!Object.prototype.hasOwnProperty.call(RESTORABLE_LOCAL_KEYS, e.key)) {
+        throw new Error("קובץ הגיבוי מכיל מפתח localStorage שאינו מאושר לשחזור: " + e.key + ". לא שונה דבר.");
+      }
       if (Object.prototype.hasOwnProperty.call(seenLocalKeys, e.key)) {
         throw new Error("מפתח localStorage כפול בקובץ הגיבוי. לא שונה דבר.");
       }
