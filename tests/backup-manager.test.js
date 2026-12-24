@@ -373,6 +373,24 @@ async function test(name, fn) {
     assert(pts.some((p) => p.id === ids[0]), "selected chain protected from rotation");
   });
 
+  await test("browser snapshot path retries when data changes between two snapshots", async () => {
+    const b = makeBackend("A");
+    const m = BM.createManager(b);
+    let calls = 0;
+    b.snapshot = async () => {
+      calls++;
+      const payload = await b.readPayload();
+      const entries = BM.payloadEntries(payload);
+      const fingerprint = await BM.sha256(BM.canonical(entries));
+      if (calls === 1) b.setMarker("Z");
+      return { payload, fingerprint };
+    };
+    const point = await m.backup("manual");
+    const restored = await m.reconstruct(point.backupId);
+    assert.strictEqual(restored.indexedDB.stores.projects[0].value.data.marker, "Z");
+    assert.strictEqual(calls, 4, "one inconsistent pair is retried with a stable pair");
+  });
+
   await test("snapshot: same-length edit during read detected; retry consistent; edit kept", async () => {
     const b = makeBackend("A");
     const m = BM.createManager(b);
