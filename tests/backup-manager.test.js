@@ -250,6 +250,8 @@ async function test(name, fn) {
     payload.indexedDB.stores.customComponents[0].value.selfRef = "constructor";
     payload.indexedDB.stores.projects[0].value.data.components[1].customId = "constructor";
     payload.indexedDB.stores.projects[0].value.data.components[1].customDefinition.id = "constructor";
+    payload.indexedDB.stores.versions[0].value.data.components[1].customId = "constructor";
+    payload.indexedDB.stores.versions[0].value.data.components[1].customDefinition.id = "constructor";
     const result = await m.restorePayloadToNewEnvironment(payload);
     const restoredProject = b.stores.projects.get(result.projectId);
     assert(restoredProject && restoredProject.id !== "__proto__");
