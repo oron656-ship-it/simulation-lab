@@ -6,7 +6,7 @@
 (function (root) {
   "use strict";
 
-  var APP_VERSION = "v56";
+  var APP_VERSION = "v62";
   var DB_NAME = "simulation-lab-test-local";
   var EXPECTED_STORES = ["projects", "versions", "customComponents"];
   var EXPORTABLE_LOCAL_KEYS = Object.freeze({
