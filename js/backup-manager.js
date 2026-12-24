@@ -1226,21 +1226,23 @@
   async function restoreSelectedPoint(selectedBackupId) {
     return getManager().restoreSelectedPoint(selectedBackupId);
   }
-  async function restoreFromText(text) {
+  async function parseImportText(text) {
     if (typeof text !== "string" || byteLength(text) > MAX_IMPORT_BYTES) {
       throw new Error("קובץ הגיבוי גדול מהמותר או אינו טקסט תקין. לא שונה דבר.");
     }
-    var doc;
     var parsed;
     try { parsed = JSON.parse(text); }
     catch (e) { throw new Error("קובץ הגיבוי פגום או קטוע: אינו JSON תקין. לא שונה דבר."); }
     if (parsed && parsed.format === "simulation-lab-device-backup") {
-      /* The direct JSON export is also a supported import format. */
       validatePayload(parsed);
-      doc = { payload: parsed, createdAt: parsed.exportedAt || null };
-    } else {
-      doc = await parseSimlab(text); /* validate first, touch nothing */
+      return { payload: parsed, createdAt: parsed.exportedAt || null, format: "json" };
     }
+    var archive = await parseSimlab(text);
+    archive.importFormat = "simlab";
+    return archive;
+  }
+  async function restoreFromText(text) {
+    var doc = await parseImportText(text); /* validate first, touch nothing */
     var protection = await getManager().backup("before-dangerous");
     var result = await getManager().restorePayloadToNewEnvironment(doc.payload);
     result.protectionBackupId = protection && protection.backupId ? protection.backupId : null;
@@ -1307,7 +1309,8 @@
   root.SimulationBackupManager = Object.freeze({
     createManager: createManager, createSimlab: createSimlab, parseSimlab: parseSimlab,
     payloadEntries: payloadEntries, canonical: canonical, sha256: sha256,
-    validatePayload: validatePayload, MAX_IMPORT_BYTES: MAX_IMPORT_BYTES,
+    validatePayload: validatePayload, parseImportText: parseImportText,
+    MAX_IMPORT_BYTES: MAX_IMPORT_BYTES,
     MAX_MESH_NUMBERS: MAX_MESH_NUMBERS, _guardWith: guardWith,
     POLICY_TEXT: POLICY_TEXT,
     getManager: getManager, shareExternal: shareExternal,
