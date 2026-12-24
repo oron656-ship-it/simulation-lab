@@ -129,6 +129,25 @@
       if (value.$type === "undefined") return undefined;
       if (value.$type === "Date") return new Date(value.value);
       if (value.$type === "String") return value.value;
+      if (value.$type === "BigInt") {
+        if (typeof BigInt !== "function") throw new Error("BigInt אינו נתמך בדפדפן זה.");
+        return BigInt(value.value);
+      }
+      if (value.$type === "RegExp") return new RegExp(value.source, value.flags || "");
+      if (value.$type === "Map") {
+        var decodedMap = new Map();
+        (value.entries || []).forEach(function (pair) {
+          if (!Array.isArray(pair) || pair.length !== 2) throw new Error("נתוני Map פגומים בגיבוי.");
+          decodedMap.set(decodeValue(pair[0]), decodeValue(pair[1]));
+        });
+        return decodedMap;
+      }
+      if (value.$type === "Set") {
+        var decodedSet = new Set();
+        (value.values || []).forEach(function (item) { decodedSet.add(decodeValue(item)); });
+        return decodedSet;
+      }
+      if (value.$type === "Object") return decodeValue(value.value);
       if (value.$type === "ArrayBuffer" || value.$type === "TypedArray" || value.$type === "Blob") {
         var bin = root.atob(value.base64 || "");
         var bytes = new Uint8Array(bin.length);
@@ -152,7 +171,11 @@
         return value.$type === "TypedArray" ? new Ctor(bytes.buffer) : bytes.buffer;
       }
       var out = {};
-      Object.keys(value).forEach(function (k) { out[k] = decodeValue(value[k]); });
+      Object.keys(value).forEach(function (k) {
+        Object.defineProperty(out, k, {
+          value: decodeValue(value[k]), enumerable: true, configurable: true, writable: true
+        });
+      });
       return out;
     }
     return value;
