@@ -1227,7 +1227,20 @@
     return getManager().restoreSelectedPoint(selectedBackupId);
   }
   async function restoreFromText(text) {
-    var doc = await parseSimlab(text); /* validate first, touch nothing */
+    if (typeof text !== "string" || byteLength(text) > MAX_IMPORT_BYTES) {
+      throw new Error("קובץ הגיבוי גדול מהמותר או אינו טקסט תקין. לא שונה דבר.");
+    }
+    var doc;
+    var parsed;
+    try { parsed = JSON.parse(text); }
+    catch (e) { throw new Error("קובץ הגיבוי פגום או קטוע: אינו JSON תקין. לא שונה דבר."); }
+    if (parsed && parsed.format === "simulation-lab-device-backup") {
+      /* The direct JSON export is also a supported import format. */
+      validatePayload(parsed);
+      doc = { payload: parsed, createdAt: parsed.exportedAt || null };
+    } else {
+      doc = await parseSimlab(text); /* validate first, touch nothing */
+    }
     var protection = await getManager().backup("before-dangerous");
     var result = await getManager().restorePayloadToNewEnvironment(doc.payload);
     result.protectionBackupId = protection && protection.backupId ? protection.backupId : null;
