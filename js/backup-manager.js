@@ -157,12 +157,21 @@
         return decodedSet;
       }
       if (value.$type === "Object") return decodeValue(value.value);
-      if (value.$type === "ArrayBuffer" || value.$type === "TypedArray" || value.$type === "Blob") {
+      if (value.$type === "ArrayBuffer" || value.$type === "TypedArray" ||
+          value.$type === "DataView" || value.$type === "Blob" || value.$type === "File") {
         var bin = root.atob(value.base64 || "");
         var bytes = new Uint8Array(bin.length);
         for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         if (value.$type === "ArrayBuffer") return bytes.buffer;
+        if (value.$type === "DataView") return new DataView(bytes.buffer);
         if (value.$type === "Blob") return new Blob([bytes], { type: value.mimeType || "" });
+        if (value.$type === "File") {
+          return typeof File === "function"
+            ? new File([bytes], value.name || "backup-file", {
+                type: value.mimeType || "", lastModified: value.lastModified || 0
+              })
+            : new Blob([bytes], { type: value.mimeType || "" });
+        }
         var typedArrayConstructors = {
           Int8Array: Int8Array, Uint8Array: Uint8Array, Uint8ClampedArray: Uint8ClampedArray,
           Int16Array: Int16Array, Uint16Array: Uint16Array, Int32Array: Int32Array,
