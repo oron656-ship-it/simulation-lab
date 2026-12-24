@@ -303,14 +303,19 @@
     return "simulation-lab-backup-" + stamp + ".json";
   }
 
-  async function createBackupFile() {
+  async function readPayload() {
     var exportedAt = new Date().toISOString();
-    var payload = await buildBackupPayload({
+    return buildBackupPayload({
       exportedAt: exportedAt,
       appVersion: APP_VERSION,
       indexedDB: await readIndexedDB(),
       localStorage: readLocalStorage()
     });
+  }
+
+  async function createBackupFile() {
+    var exportedAt = new Date().toISOString();
+    var payload = await readPayload();
     var text = JSON.stringify(payload, null, 2);
     /* Verify the exact text we hand to the user parses as JSON. */
     JSON.parse(text);
@@ -372,6 +377,7 @@
   root.SimulationBackup = Object.freeze({
     appVersion: APP_VERSION,
     buildBackupPayload: buildBackupPayload,
+    readPayload: readPayload,
     createBackupFile: createBackupFile,
     exportBackup: exportBackup,
     backupFilename: backupFilename,
