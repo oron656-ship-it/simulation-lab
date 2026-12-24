@@ -87,7 +87,7 @@
     var total = 0;
     var seenStores = Object.create(null);
     Object.keys(payload.indexedDB.stores).forEach(function (store) {
-      if (!KNOWN_STORES[store]) {
+      if (!Object.prototype.hasOwnProperty.call(KNOWN_STORES, store)) {
         throw new Error("קובץ הגיבוי מכיל מאגר לא מוכר: " + store + ". לא שונה דבר.");
       }
       if (seenStores[store]) throw new Error("מאגר כפול בקובץ הגיבוי: " + store + ".");
