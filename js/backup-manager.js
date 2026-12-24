@@ -924,18 +924,27 @@
       var written = { projects: [], versions: [], customComponents: [] };
       try {
         if (backend.putAllRecords) {
-          /* One IndexedDB transaction across all application stores. Either
-             every project/version/custom record commits, or none does. */
-          await backend.putAllRecords({
-            projects: projects, versions: versions, customComponents: customs
-          });
+          /* Track intended keys before the transaction starts so even an
+             unusual partial commit can be compensated safely. */
           written.projects = projects.map(function (p) { return p.id; });
           written.versions = versions.map(function (v) { return v.versionId; });
           written.customComponents = customs.map(function (c) { return c.id; });
+          await backend.putAllRecords({
+            projects: projects, versions: versions, customComponents: customs
+          });
         } else {
-          if (projects.length) { await backend.putRecords("projects", projects); written.projects = projects.map(function (p) { return p.id; }); }
-          if (versions.length) { await backend.putRecords("versions", versions); written.versions = versions.map(function (v) { return v.versionId; }); }
-          if (customs.length) { await backend.putRecords("customComponents", customs); written.customComponents = customs.map(function (c) { return c.id; }); }
+          if (projects.length) {
+            written.projects = projects.map(function (p) { return p.id; });
+            await backend.putRecords("projects", projects);
+          }
+          if (versions.length) {
+            written.versions = versions.map(function (v) { return v.versionId; });
+            await backend.putRecords("versions", versions);
+          }
+          if (customs.length) {
+            written.customComponents = customs.map(function (c) { return c.id; });
+            await backend.putRecords("customComponents", customs);
+          }
         }
         for (var lp of localPlan) await backend.setLocal(lp.key, lp.value);
         /* Full read-back verification: every record, exact content. */
@@ -993,11 +1002,36 @@
             rollbackErrors.push("החזרת localStorage (" + lp2.key + ") נכשלה: " + restoreError.message);
           }
         }
+        /* Verify the compensation itself before claiming rollback success. */
+        try {
+          var rollbackPayload = await backend.readPayload();
+          var rollbackStores = rollbackPayload.indexedDB.stores || {};
+          Object.keys(written).forEach(function (storeName) {
+            var removedIds = Object.create(null);
+            written[storeName].forEach(function (key) { removedIds[String(key)] = true; });
+            (rollbackStores[storeName] || []).forEach(function (entry) {
+              var record = entry && entry.value;
+              var keyField = storeName === "versions" ? "versionId" : "id";
+              if (record && Object.prototype.hasOwnProperty.call(removedIds, String(record[keyField]))) {
+                rollbackErrors.push("אימות הביטול נכשל: רשומה שנוספה עדיין קיימת ב־" + storeName + ".");
+              }
+            });
+          });
+          for (var checkLocal of localPlan) {
+            var actualLocal = await backend.getLocal(checkLocal.key);
+            var expectedLocal = checkLocal.previous === null ? null : checkLocal.previous;
+            if (actualLocal !== expectedLocal) {
+              rollbackErrors.push("אימות הביטול נכשל: ערך localStorage לא הוחזר (" + checkLocal.key + ").");
+            }
+          }
+        } catch (verifyRollbackError) {
+          rollbackErrors.push("לא ניתן היה לאמת את תוצאות הביטול: " + verifyRollbackError.message);
+        }
         if (rollbackErrors.length) {
-          throw new Error("השחזור נכשל וגם הביטול לא הושלם. נדרשת בדיקה ידנית; אין להניח שהנתונים הוחזרו למצבם הקודם. כשל מקורי: " +
+          throw new Error("השחזור נכשל וגם הביטול לא הושלם או לא אומת. נדרשת בדיקה ידנית; אין להניח שהנתונים הוחזרו למצבם הקודם. כשל מקורי: " +
             e.message + ". כשלים בביטול: " + rollbackErrors.join("; "));
         }
-        throw new Error("השחזור נכשל; פעולות הביטול הושלמו. נתוני המקור נשמרו. סיבת הכשל: " + e.message);
+        throw new Error("השחזור נכשל; פעולות הביטול אומתו. נתוני המקור נשמרו. סיבת הכשל: " + e.message);
       }
       var main = projects[0] || null;
       return {
