@@ -595,16 +595,17 @@
             doomed.push(cand);
           }
           for (var chain of doomed) {
-            /* Mark retiring first, then delete newest-first. Interruption
-               leaves either a recoverable complete retiring chain or
-               excluded orphans — never a listed-but-broken point, and the
-               newest chains are untouched. */
+            /* Mark every record successfully before deleting anything.
+               If marking fails, stop rotation and preserve the full chain. */
             for (var rec of chain) {
               rec.data.state = "retiring";
-              await backend.putBackup(rec).catch(function () {});
+              await backend.putBackup(rec);
             }
+            /* Delete newest-first. Any failure is surfaced; a complete
+               retiring chain can recover, while an incomplete chain is
+               excluded from restore points. */
             var reversed = chain.slice().reverse();
-            for (var old of reversed) await backend.deleteBackup(old.versionId).catch(function () {});
+            for (var old of reversed) await backend.deleteBackup(old.versionId);
           }
         }
         setMeta({ lastInternalAt: now, lastBackupId: id, lastFailureReason: null });
@@ -663,7 +664,14 @@
       var doomed = chains.slice(0, Math.max(0, chains.length - keep));
       var removed = 0;
       for (var chain of doomed) {
-        for (var rec of chain) { await backend.deleteBackup(rec.versionId); removed++; }
+        for (var rec of chain) {
+          rec.data.state = "retiring";
+          await backend.putBackup(rec);
+        }
+        for (var rec of chain.slice().reverse()) {
+          await backend.deleteBackup(rec.versionId);
+          removed++;
+        }
       }
       return { removed: removed, remainingChains: Math.min(chains.length, keep) };
     }
