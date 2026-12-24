@@ -132,61 +132,63 @@
   }
 
   /* Decode values encoded by backup-export ($type markers). */
-  function decodeValue(value) {
-    if (Array.isArray(value)) return value.map(decodeValue);
+  function decodeValue(value, ignoreMarker) {
+    if (Array.isArray(value)) return value.map(function (item) { return decodeValue(item); });
     if (value && typeof value === "object") {
-      if (value.$type === "undefined") return undefined;
-      if (value.$type === "Date") return new Date(value.value);
-      if (value.$type === "String") return value.value;
-      if (value.$type === "BigInt") {
-        if (typeof BigInt !== "function") throw new Error("BigInt אינו נתמך בדפדפן זה.");
-        return BigInt(value.value);
-      }
-      if (value.$type === "RegExp") return new RegExp(value.source, value.flags || "");
-      if (value.$type === "Map") {
-        var decodedMap = new Map();
-        (value.entries || []).forEach(function (pair) {
-          if (!Array.isArray(pair) || pair.length !== 2) throw new Error("נתוני Map פגומים בגיבוי.");
-          decodedMap.set(decodeValue(pair[0]), decodeValue(pair[1]));
-        });
-        return decodedMap;
-      }
-      if (value.$type === "Set") {
-        var decodedSet = new Set();
-        (value.values || []).forEach(function (item) { decodedSet.add(decodeValue(item)); });
-        return decodedSet;
-      }
-      if (value.$type === "Object") return decodeValue(value.value);
-      if (value.$type === "ArrayBuffer" || value.$type === "TypedArray" ||
-          value.$type === "DataView" || value.$type === "Blob" || value.$type === "File") {
-        var bin = root.atob(value.base64 || "");
-        var bytes = new Uint8Array(bin.length);
-        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        if (value.$type === "ArrayBuffer") return bytes.buffer;
-        if (value.$type === "DataView") return new DataView(bytes.buffer);
-        if (value.$type === "Blob") return new Blob([bytes], { type: value.mimeType || "" });
-        if (value.$type === "File") {
-          return typeof File === "function"
-            ? new File([bytes], value.name || "backup-file", {
-                type: value.mimeType || "", lastModified: value.lastModified || 0
-              })
-            : new Blob([bytes], { type: value.mimeType || "" });
+      if (!ignoreMarker) {
+        if (value.$type === "undefined") return undefined;
+        if (value.$type === "Date") return new Date(value.value);
+        if (value.$type === "String") return value.value;
+        if (value.$type === "BigInt") {
+          if (typeof BigInt !== "function") throw new Error("BigInt אינו נתמך בדפדפן זה.");
+          return BigInt(value.value);
         }
-        var typedArrayConstructors = {
-          Int8Array: Int8Array, Uint8Array: Uint8Array, Uint8ClampedArray: Uint8ClampedArray,
-          Int16Array: Int16Array, Uint16Array: Uint16Array, Int32Array: Int32Array,
-          Uint32Array: Uint32Array, Float32Array: Float32Array, Float64Array: Float64Array,
-          BigInt64Array: typeof BigInt64Array === "undefined" ? null : BigInt64Array,
-          BigUint64Array: typeof BigUint64Array === "undefined" ? null : BigUint64Array
-        };
-        var Ctor = typedArrayConstructors[value.constructor];
-        if (value.$type === "TypedArray" && typeof Ctor !== "function") {
-          throw new Error("סוג TypedArray אינו נתמך בקובץ הגיבוי.");
+        if (value.$type === "RegExp") return new RegExp(value.source, value.flags || "");
+        if (value.$type === "Map") {
+          var decodedMap = new Map();
+          (value.entries || []).forEach(function (pair) {
+            if (!Array.isArray(pair) || pair.length !== 2) throw new Error("נתוני Map פגומים בגיבוי.");
+            decodedMap.set(decodeValue(pair[0]), decodeValue(pair[1]));
+          });
+          return decodedMap;
         }
-        if (value.$type === "TypedArray" && bytes.byteLength % Ctor.BYTES_PER_ELEMENT !== 0) {
-          throw new Error("נתוני TypedArray פגומים בקובץ הגיבוי.");
+        if (value.$type === "Set") {
+          var decodedSet = new Set();
+          (value.values || []).forEach(function (item) { decodedSet.add(decodeValue(item)); });
+          return decodedSet;
         }
-        return value.$type === "TypedArray" ? new Ctor(bytes.buffer) : bytes.buffer;
+        if (value.$type === "Object") return decodeValue(value.value, true);
+        if (value.$type === "ArrayBuffer" || value.$type === "TypedArray" ||
+            value.$type === "DataView" || value.$type === "Blob" || value.$type === "File") {
+          var bin = root.atob(value.base64 || "");
+          var bytes = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          if (value.$type === "ArrayBuffer") return bytes.buffer;
+          if (value.$type === "DataView") return new DataView(bytes.buffer);
+          if (value.$type === "Blob") return new Blob([bytes], { type: value.mimeType || "" });
+          if (value.$type === "File") {
+            return typeof File === "function"
+              ? new File([bytes], value.name || "backup-file", {
+                  type: value.mimeType || "", lastModified: value.lastModified || 0
+                })
+              : new Blob([bytes], { type: value.mimeType || "" });
+          }
+          var typedArrayConstructors = {
+            Int8Array: Int8Array, Uint8Array: Uint8Array, Uint8ClampedArray: Uint8ClampedArray,
+            Int16Array: Int16Array, Uint16Array: Uint16Array, Int32Array: Int32Array,
+            Uint32Array: Uint32Array, Float32Array: Float32Array, Float64Array: Float64Array,
+            BigInt64Array: typeof BigInt64Array === "undefined" ? null : BigInt64Array,
+            BigUint64Array: typeof BigUint64Array === "undefined" ? null : BigUint64Array
+          };
+          var Ctor = typedArrayConstructors[value.constructor];
+          if (value.$type === "TypedArray" && typeof Ctor !== "function") {
+            throw new Error("סוג TypedArray אינו נתמך בקובץ הגיבוי.");
+          }
+          if (value.$type === "TypedArray" && bytes.byteLength % Ctor.BYTES_PER_ELEMENT !== 0) {
+            throw new Error("נתוני TypedArray פגומים בקובץ הגיבוי.");
+          }
+          return value.$type === "TypedArray" ? new Ctor(bytes.buffer) : bytes.buffer;
+        }
       }
       var out = {};
       Object.keys(value).forEach(function (k) {
