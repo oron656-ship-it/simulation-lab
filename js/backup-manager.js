@@ -716,8 +716,9 @@
         dupCheck(comps.map(function (c) { return String(c && c.id); }), "רכיבי " + label);
         comps.forEach(function (c) { if (c && c.id) mapComponent(oldProjectId, String(c.id)); });
         comps.forEach(function (c) {
-          if (c && typeof c.customId === "string" && c.customId && !customMap[c.customId]) {
-            customMap[c.customId] = newId("restored-custom");
+          if (c && typeof c.customId === "string" && c.customId &&
+              !Object.prototype.hasOwnProperty.call(customMap, c.customId)) {
+            errors.push("רכיב ב" + label + " מפנה לרכיב אישי חסר: " + c.customId);
           }
         });
         (Array.isArray(data.connections) ? data.connections : []).forEach(function (conn) {
@@ -983,9 +984,28 @@
   function browserBackend() {
     function openDb() {
       return new Promise(function (resolve, reject) {
-        var req = root.indexedDB.open("simulation-lab-test-local"); /* no version: never upgrades */
-        req.onsuccess = function () { resolve(req.result); };
-        req.onerror = function () { reject(req.error); };
+        var req = root.indexedDB.open("simulation-lab-test-local");
+        var missing = false;
+        req.onupgradeneeded = function () {
+          missing = true;
+          try { req.transaction.abort(); } catch (e) {}
+        };
+        req.onsuccess = function () {
+          if (missing) {
+            req.result.close();
+            reject(new Error("מסד הנתונים של האפליקציה לא קיים; לא נוצר מסד ריק."));
+            return;
+          }
+          resolve(req.result);
+        };
+        req.onerror = function () {
+          if (missing || (req.error && req.error.name === "AbortError")) {
+            reject(new Error("מסד הנתונים של האפליקציה לא קיים; לא נוצר מסד ריק."));
+          } else reject(req.error || new Error("פתיחת IndexedDB נכשלה."));
+        };
+        req.onblocked = function () {
+          reject(new Error("פתיחת IndexedDB נחסמה. לא בוצע שינוי."));
+        };
       });
     }
     async function tx(stores, mode, fn) {
