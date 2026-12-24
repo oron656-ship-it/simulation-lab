@@ -15,6 +15,10 @@
       Object.prototype.toString.call(value) === "[object Object]";
   }
 
+  function utf8ByteLength(value) {
+    return new TextEncoder().encode(value).byteLength;
+  }
+
   function bytesToBase64(bytes) {
     var binary = "";
     var chunk = 0x8000;
@@ -152,11 +156,28 @@
         var databases = await root.indexedDB.databases();
         return databases.some(function (db) { return db.name === DB_NAME; });
       } catch (error) {
-        /* Some browsers expose databases() but reject it; fall through to
-           opening the database read-only by name. */
+        /* Fall through to a non-creating existence probe. */
       }
     }
-    return true;
+    return new Promise(function (resolve, reject) {
+      var req = root.indexedDB.open(DB_NAME);
+      var missing = false;
+      req.onupgradeneeded = function () {
+        missing = true;
+        try { req.transaction.abort(); } catch (e) {}
+      };
+      req.onsuccess = function () {
+        req.result.close();
+        resolve(!missing);
+      };
+      req.onerror = function () {
+        if (missing || (req.error && req.error.name === "AbortError")) resolve(false);
+        else reject(req.error || new Error("לא ניתן לבדוק אם מסד הנתונים קיים."));
+      };
+      req.onblocked = function () {
+        reject(new Error("בדיקת קיום מסד הנתונים נחסמה. לא בוצע ייצוא."));
+      };
+    });
   }
 
   async function readIndexedDB() {
@@ -196,9 +217,13 @@
   function readLocalStorage() {
     var entries = [];
     if (!root.localStorage) return entries;
-    for (var i = 0; i < root.localStorage.length; i++) {
-      var key = root.localStorage.key(i);
-      if (key !== null) entries.push({ key: key, value: root.localStorage.getItem(key) });
+    try {
+      for (var i = 0; i < root.localStorage.length; i++) {
+        var key = root.localStorage.key(i);
+        if (key !== null) entries.push({ key: key, value: root.localStorage.getItem(key) });
+      }
+    } catch (error) {
+      throw new Error("קריאת localStorage נכשלה; הגיבוי נעצר כדי לא לייצא נתונים חלקיים: " + error.message);
     }
     entries.sort(function (a, b) { return a.key.localeCompare(b.key); });
     return entries;
@@ -229,7 +254,7 @@
     } catch (error) {
       file = null;
     }
-    return { payload: payload, text: text, blob: blob, file: file, filename: filename };
+    return { payload: payload, text: text, blob: blob, file: file, filename: filename, bytes: utf8ByteLength(text) };
   }
 
   function downloadBackup(backup) {
