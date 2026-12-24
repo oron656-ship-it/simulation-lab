@@ -820,23 +820,31 @@
           try { current = JSON.parse(currentRaw || "{}"); } catch (e) { current = {}; }
           current.projects = current.projects || {};
           current.models = current.models || {};
-          var partMaps = Object.create(null);
+          /* Build one global part-id map first so references between
+             different creation projects/models are remapped consistently. */
+          var partMap = Object.create(null);
           ["projects", "models"].forEach(function (kind) {
             Object.keys(incomingCreation[kind] || {}).forEach(function (oldId) {
-              var item = clone(incomingCreation[kind][oldId]);
-              var partMap = Object.create(null);
               (function collectParts(node) {
                 if (Array.isArray(node)) { node.forEach(collectParts); return; }
                 if (node && typeof node === "object") {
                   if (typeof node.id === "string" && node.kind) {
-                    if (partMap[node.id]) errors.push("מזהה חלק יצירה כפול: " + node.id);
-                    partMap[node.id] = newId("restored-part");
+                    if (Object.prototype.hasOwnProperty.call(partMap, node.id)) {
+                      errors.push("מזהה חלק יצירה כפול בין פריטים: " + node.id);
+                    } else {
+                      partMap[node.id] = newId("restored-part");
+                    }
                   }
-                  Object.values(node).forEach(collectParts);
+                  Object.keys(node).forEach(function (key) { collectParts(node[key]); });
                 }
-              })(item);
-              partMaps[oldId] = partMap;
-              remapRefs(item, Object.assign(Object.create(null), creationMap, customMap, partMap));
+              })(incomingCreation[kind][oldId]);
+            });
+          });
+          var creationRefMap = Object.assign(Object.create(null), creationMap, customMap, partMap);
+          ["projects", "models"].forEach(function (kind) {
+            Object.keys(incomingCreation[kind] || {}).forEach(function (oldId) {
+              var item = clone(incomingCreation[kind][oldId]);
+              remapRefs(item, creationRefMap);
               if (item && typeof item === "object") {
                 item.id = creationMap[oldId];
                 item.name = String(item.name || (kind === "projects" ? "פרויקט יצירה" : "מודל")) + " (שחזור)";
