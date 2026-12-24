@@ -674,7 +674,7 @@
         Object.keys(node).forEach(function (k) {
           var v = node[k];
           if (typeof v === "string" && map[v] &&
-              (REF_KEYS[k] || /Ref$/.test(k) || /Id$/.test(k))) node[k] = map[v];
+              (Object.prototype.hasOwnProperty.call(REF_KEYS, k) || /Ref$/.test(k) || /Id$/.test(k))) node[k] = map[v];
           else if (typeof v === "string" && k === "id" && v.indexOf("component:") === 0 &&
                    map[v.slice(10)]) node[k] = "component:" + map[v.slice(10)];
           else remapRefs(v, map);
@@ -1125,7 +1125,11 @@
         });
       },
       getLocal: function (key) {
-        try { return root.localStorage.getItem(key); } catch (e) { return null; }
+        try {
+          return root.localStorage.getItem(key);
+        } catch (e) {
+          throw new Error("לא ניתן לקרוא localStorage בזמן שחזור (" + key + "): " + e.message);
+        }
       },
       setLocal: function (key, value) { root.localStorage.setItem(key, value); },
       removeLocal: function (key) { root.localStorage.removeItem(key); },
