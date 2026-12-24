@@ -645,14 +645,14 @@
       validatePayload(payload);
       var stores = payload.indexedDB.stores;
       Object.keys(stores).forEach(function (store) {
-        if (!KNOWN_STORES[store] && (stores[store] || []).length) {
+        if (!Object.prototype.hasOwnProperty.call(KNOWN_STORES, store) && (stores[store] || []).length) {
           throw new Error("בגיבוי נתונים מסוג לא מוכר (" + store + ") שאי אפשר לשחזר במלואם. השחזור בוטל, לא שונה דבר.");
         }
       });
       var stamp = new Date().toLocaleString("he-IL");
       var errors = [];
       function dupCheck(ids, label) {
-        var seen = {};
+        var seen = Object.create(null);
         ids.forEach(function (id) {
           if (seen[id]) errors.push("מזהה כפול ב" + label + ": " + id);
           seen[id] = true;
@@ -730,7 +730,7 @@
           if (conn && conn.id) conn.id = newId("restored-connection");
         });
         if (data.assembly && typeof data.assembly === "object") {
-          var nodeMap = {};
+          var nodeMap = Object.create(null);
           (data.assembly.nodes || []).forEach(function (n) {
             if (n && n.id) {
               var raw = String(n.id);
@@ -756,10 +756,10 @@
             if (j && j.id) j.id = newId("restored-joint");
           });
           if (data.assembly.id) data.assembly.id = newId("restored-assembly");
-          remapRefs(data.assembly, Object.assign({}, nodeMap, compMapFor(oldProjectId)));
+          remapRefs(data.assembly, Object.assign(Object.create(null), nodeMap, compMapFor(oldProjectId)));
         }
         /* One combined map for every reference kind inside project data. */
-        var combined = Object.assign({}, compMapFor(oldProjectId), customMap, projectMap, creationMap);
+        var combined = Object.assign(Object.create(null), compMapFor(oldProjectId), customMap, projectMap, creationMap);
         remapRefs(data, combined);
         return data;
       }
@@ -780,7 +780,7 @@
       });
       var customs = rawCustoms.map(function (value, i) {
         var oldId = String(value.id || stores.customComponents[i].key);
-        remapRefs(value, Object.assign({}, customMap, creationMap));
+        remapRefs(value, Object.assign(Object.create(null), customMap, creationMap));
         value.id = customMap[oldId];
         value.name = String(value.name || "רכיב אישי") + " (שחזור)";
         return value;
@@ -796,11 +796,11 @@
           try { current = JSON.parse(currentRaw || "{}"); } catch (e) { current = {}; }
           current.projects = current.projects || {};
           current.models = current.models || {};
-          var partMaps = {};
+          var partMaps = Object.create(null);
           ["projects", "models"].forEach(function (kind) {
             Object.keys(incomingCreation[kind] || {}).forEach(function (oldId) {
               var item = clone(incomingCreation[kind][oldId]);
-              var partMap = {};
+              var partMap = Object.create(null);
               (function collectParts(node) {
                 if (Array.isArray(node)) { node.forEach(collectParts); return; }
                 if (node && typeof node === "object") {
@@ -812,7 +812,7 @@
                 }
               })(item);
               partMaps[oldId] = partMap;
-              remapRefs(item, Object.assign({}, creationMap, customMap, partMap));
+              remapRefs(item, Object.assign(Object.create(null), creationMap, customMap, partMap));
               if (item && typeof item === "object") {
                 item.id = creationMap[oldId];
                 item.name = String(item.name || (kind === "projects" ? "פרויקט יצירה" : "מודל")) + " (שחזור)";
@@ -863,7 +863,7 @@
         var after = await backend.readPayload();
         var afterStores = after.indexedDB.stores;
         function verifyStore(store, keyField, records) {
-          var byKey = {};
+          var byKey = Object.create(null);
           (afterStores[store] || []).forEach(function (e) {
             if (e.value && e.value[keyField]) byKey[e.value[keyField]] = e.value;
           });
