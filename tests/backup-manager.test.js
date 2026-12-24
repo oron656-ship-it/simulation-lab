@@ -41,7 +41,7 @@ function makeBackend(marker) {
   const local = new Map();
   const backend = {
     stores, local, meta: {}, failStore: null, failDeleteStore: null,
-    failLocalKey: null, failPutBackupState: null, fingerprintHook: null,
+    failLocalKey: null, failPutBackupState: null, silentDeleteStore: null, fingerprintHook: null,
     setMarker(m) {
       stores.projects.set("p1", { id: "p1", name: "proj-" + m, updatedAt: m, data: projectData(m) });
       stores.versions.set("v1", { versionId: "v1", projectId: "p1", createdAt: "t", data: projectData(m) });
@@ -98,6 +98,7 @@ function makeBackend(marker) {
     },
     async deleteRecords(store, keys) {
       if (backend.failDeleteStore === store) throw new Error("injected rollback failure " + store);
+      if (backend.silentDeleteStore === store) return;
       for (const k of keys) stores[store].delete(k);
     },
     async getLocal(k) { return local.has(k) ? local.get(k) : null; },
@@ -242,6 +243,20 @@ async function test(name, fn) {
     );
     assert.strictEqual(b.stores.projects.size, 2,
       "test backend deliberately retains the project when rollback deletion fails");
+  });
+
+  await test("rollback read-back catches silent delete failures", async () => {
+    const b = makeBackend("A");
+    const m = BM.createManager(b);
+    const payload = await b.readPayload();
+    b.failLocalKey = "simulation-lab-creation-v1";
+    b.silentDeleteStore = "projects";
+    await assert.rejects(
+      () => m.restorePayloadToNewEnvironment(payload),
+      /אימות הביטול נכשל/
+    );
+    assert.strictEqual(b.stores.projects.size, 2,
+      "the test simulates a delete that resolves without removing the record");
   });
 
   await test("restore rejects unapproved localStorage keys and duplicate record keys before writes", async () => {
