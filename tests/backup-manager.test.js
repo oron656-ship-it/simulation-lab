@@ -13,7 +13,7 @@ assert(BM, "SimulationBackupManager exported");
 assert(BackupExport, "SimulationBackup export module loaded");
 
 const NS = "simulation-lab-backup";
-const clone = (v) => JSON.parse(JSON.stringify(v));
+const clone = (v) => structuredClone(v);
 
 function projectData(marker) {
   return {
