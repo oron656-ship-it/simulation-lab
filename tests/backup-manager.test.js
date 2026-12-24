@@ -224,7 +224,7 @@ async function test(name, fn) {
     const payload = await b.readPayload();
     b.failStore = "versions";
     const localBefore = b.local.get("simulation-lab-creation-v1");
-    await assert.rejects(() => m.restorePayloadToNewEnvironment(payload), /פעולות הביטול הושלמו|הביטול לא הושלם/);
+    await assert.rejects(() => m.restorePayloadToNewEnvironment(payload), /פעולות הביטול אומתו|הביטול לא הושלם/);
     assert.strictEqual(b.stores.projects.size, 1, "no partial project left");
     assert.strictEqual(b.stores.customComponents.size, 1, "no partial custom left");
     assert.strictEqual(b.local.get("simulation-lab-creation-v1"), localBefore, "creation unchanged");
