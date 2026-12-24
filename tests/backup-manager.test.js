@@ -439,7 +439,7 @@ async function test(name, fn) {
     assert.strictEqual(jsonImport.payload.format, "simulation-lab-device-backup");
     const simlabText = await BM.createSimlab(payload);
     const simlabImport = await BM.parseImportText(simlabText);
-    assert.strictEqual(simlabImport.format, "simlab");
+    assert.strictEqual(simlabImport.importFormat, "simlab");
     assert.strictEqual(simlabImport.payload.format, "simulation-lab-device-backup");
   });
 
